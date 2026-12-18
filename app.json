@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "GrowFi",
+    "slug": "growfi",
+    "scheme": "growfi",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/growfi-icon-pink.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/growfi-adaptive-pink.png",
+        "monochromeImage": "./assets/growfi-adaptive-mono.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/growfi-favicon-pink.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose a profile photo for GrowFi.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
+    ]
+  }
+}

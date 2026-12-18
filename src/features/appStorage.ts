@@ -1,0 +1,28 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+export const storageKeys = {
+  ledger: 'growfi:ledger:v1',
+  showAccountBalances: 'growfi:show-account-balances',
+  language: 'growfi:language',
+  theme: 'growfi:theme',
+  profileName: 'growfi:profile-name',
+  profilePhoto: 'growfi:profile-photo',
+  dashboardCover: 'growfi:dashboard-cover',
+  pendingProfileImage: 'growfi:pending-profile-image',
+} as const;
+
+export type ResetScope = 'finance' | 'all';
+
+let pendingWrite: Promise<void> = Promise.resolve();
+
+export function writeAppStorage<T>(write: () => Promise<T>): Promise<T> {
+  const result = pendingWrite.then(write);
+  pendingWrite = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+export function removeStoredData(scope: ResetScope) {
+  return scope === 'all'
+    ? AsyncStorage.multiRemove(Object.values(storageKeys))
+    : AsyncStorage.removeItem(storageKeys.ledger);
+}
