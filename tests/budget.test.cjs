@@ -50,3 +50,33 @@ test('saved limits and expense category IDs round-trip and remain useful after a
   assert.equal(legacySummary.monthly.percent, 100);
   assert.equal(legacySummary.pocket[0].percent, null);
 });
+
+test('an expense category without a limit survives reload and keeps its spending history', () => {
+  const category = { id: 'bus', name: 'Bus fare', limit: 0 };
+  const budget = readBudget({ categories: [category], useLegacyLimit: true });
+  const ledger = recordEntry({ ...emptyLedger, budget }, expense(500, 0, 1, 'bus'));
+  const restored = restoreLedger(JSON.stringify(ledger));
+  const saved = readBudget(restored.budget);
+  assert.deepEqual(saved.categories, [category]);
+  assert.equal(saved.useLegacyLimit, true);
+  assert.equal(restored.entries[0].categoryName, 'Bus fare');
+  const summary = summarizeBudget(restored.entries, saved, now, 30000);
+  assert.equal(summary.monthly.limit, 30000);
+  assert.equal(summary.categories[0].spent, 500);
+  assert.equal(summary.categories[0].percent, null);
+});
+
+test('default categories respect custom names, budgets, language and saved deletions', () => {
+  const { expenseBudget } = load('src/features/budget/expenseCategories.ts');
+  const custom = { id: 'custom', name: ' FOOD ', limit: 5000 };
+  const first = expenseBudget({ ...plan, categories: [custom] }, 'bn');
+  assert.equal(first.categories.length, 10);
+  assert.deepEqual(first.categories[0], custom);
+  assert.equal(first.categories.some(({ name }) => name === 'যাতায়াত'), true);
+  assert.equal(summarizeBudget([], first, now).monthly.limit, 25000);
+  first.categories = first.categories.filter(({ id }) => id !== 'default-rent');
+  const saved = expenseBudget(JSON.parse(JSON.stringify(first)), 'en');
+  assert.equal(saved.categories.length, 9);
+  assert.equal(saved.categories.some(({ name }) => name === 'Transport'), true);
+  assert.equal(saved.categories.some(({ name }) => name === 'Rent'), false);
+});

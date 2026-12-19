@@ -125,3 +125,38 @@ test('Bloom ignores transfers and unfunded savings, records withdrawals, and pre
   assert.equal(spendingHistory(redeposited, date(9)).at(-1).total, 25);
   assert.equal(awardMilestones(redeposited), redeposited);
 });
+
+test('custom bank metadata, transfers, fees and exclusions survive changes and reloads', () => {
+  const { saveBank, accountList } = load('src/features/dashboard/ledger.ts');
+  const logo = 'data:image/png;base64,AAAA';
+  const created = saveBank(ledgerWith(1000), { name: '  Test Bank ', logo }, 5000);
+  const ledger = restoreLedger(JSON.stringify(created));
+  const id = Object.keys(ledger.banks)[0];
+  assert.deepEqual(ledger.banks[id], { name: 'Test Bank', logo });
+  assert.equal(accountList(ledger.banks).accounts[id].short, 'Test Bank');
+  assert.throws(() => saveBank(ledger, { name: 'test bank' }, 0));
+  assert.throws(() => saveBank(ledger, { name: 'City Bank' }, 0));
+  assert.throws(() => saveBank(ledger, { name: 'Other Bank' }, -1));
+  assert.equal(calculateSafeSpend(ledger, date(12)).liquid, 6000);
+  assert.equal(calculateSafeSpend({ ...ledger, signature: { ...defaultPlan, excludedAccounts: [id] } }, date(12)).liquid, 1000);
+  const moved = recordTransfer(ledger, {
+    kind: 'transfer', from: id, to: 'wallet', amount: 500, fee: 10, timestamp: +date(12), note: '',
+  });
+  const edited = saveBank(moved, { name: 'New name' }, 0, id);
+  assert.equal(edited.balances[id], 4490);
+  assert.equal(edited.balances.wallet, 1500);
+  assert.equal(edited.banks[id].logo, undefined);
+  assert.equal(summarizeReport(edited.entries, date(11), date(13)).fees.byAccount[id], 10);
+});
+
+test('editing a built-in bank preserves the balance and does not duplicate accounts', () => {
+  const { saveBank, accountList } = load('src/features/dashboard/ledger.ts');
+  const ledger = ledgerWith(50);
+  ledger.balances.city = 2500;
+  const bank = { name: 'Salary', type: 'Current account' };
+  const edited = restoreLedger(JSON.stringify(saveBank(ledger, bank, 999, 'city')));
+  assert.deepEqual(edited.balances, ledger.balances);
+  assert.deepEqual(edited.banks.city, bank);
+  assert.equal(accountList(edited.banks).accountIds.filter((id) => id === 'city').length, 1);
+  assert.equal(calculateSafeSpend(edited, date(1)).liquid, 2550);
+});

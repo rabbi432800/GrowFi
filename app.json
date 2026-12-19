@@ -11,6 +11,14 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "rabbi.p1.GrowFi",
+      "versionCode": 1,
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/growfi-adaptive-pink.png",
         "monochromeImage": "./assets/growfi-adaptive-mono.png"
@@ -22,11 +30,18 @@
     },
     "plugins": [
       "expo-router",
+      "expo-secure-store",
+      ["expo-local-authentication", {
+        "faceIDPermission": "Use Face ID to unlock GrowFi."
+      }],
       "expo-status-bar",
+      "expo-notifications",
+      "expo-sharing",
+      "expo-document-picker",
       [
         "expo-image-picker",
         {
-          "photosPermission": "Choose a profile photo for GrowFi.",
+          "photosPermission": "Choose a profile photo, cover or bank logo for GrowFi.",
           "cameraPermission": false,
           "microphonePermission": false
         }

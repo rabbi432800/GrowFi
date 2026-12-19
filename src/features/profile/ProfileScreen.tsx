@@ -1,14 +1,20 @@
+import { pageContent, settingsRow, spacing } from '../theme/spacing';
 import { Feather } from '@react-native-vector-icons/feather';
 import { router } from 'expo-router';
 import { useContext, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { UserGuide } from '../guide/UserGuide';
+import { LockSettings } from '../security/AppLock';
+import { BackupExport } from '../backup/BackupExport';
 import { FinanceScreen } from '../dashboard/FinanceScreen';
+import { LedgerState } from '../dashboard/LedgerState';
 import { useLedger } from '../dashboard/LedgerProvider';
 import { useLanguage } from '../i18n/LanguageProvider';
 import { languages, locales } from '../i18n/messages';
 import type { Language } from '../i18n/messages';
+import { PageHeader } from '../navigation/PageHeader';
 import { BottomNavigationInset } from '../navigation/BottomNavigationInset';
 import { createThemedStyles, useAppTheme } from '../theme/AppThemeProvider';
 import { typography } from '../theme/typography';
@@ -26,10 +32,11 @@ export function ProfileScreen() {
   const navigationInset = useContext(BottomNavigationInset);
   const { language, ready, changeLanguage, t } = useLanguage();
   const { mode, colors, updating, failed: themeFailed, toggleTheme } = useAppTheme();
-  const { ledger, showAccountBalances, savingAccountVisibility, accountVisibilitySaveFailed, saveAccountVisibility } = useLedger();
+  const { ledger, loadError, retry: retryLedger, showAccountBalances, savingAccountVisibility, accountVisibilitySaveFailed, saveAccountVisibility } = useLedger();
   const { name, images: { photo, cover }, busyImage, imageError, loadFailed, retry, saveName, chooseImage, removeImage, clearProfile } = useProfile();
   const [draft, setDraft] = useState('');
   const [sheet, setSheet] = useState<ProfileSheet | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [showBalanceEditor, setShowBalanceEditor] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -66,7 +73,7 @@ export function ProfileScreen() {
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 36 + navigationInset }]}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Profile')}</Text>
+        <PageHeader title={t('Profile')} />
         <View style={styles.panel}>
           <View style={styles.profileRow}>
             <View style={styles.avatar}>
@@ -162,6 +169,7 @@ export function ProfileScreen() {
           </View>
         )}
 
+        {!ledger && <LedgerState failed={loadError} retry={retryLedger} />}
         <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Settings')}</Text>
         <View style={styles.panel}>
           <View style={styles.settingRow}>
@@ -211,6 +219,36 @@ export function ProfileScreen() {
           </Pressable>
           <Pressable
             accessibilityRole="link"
+            accessibilityLabel={t('Setup')}
+            onPress={() => router.navigate('/setup')}
+            style={({ pressed }) => [styles.settingRow, styles.divider, pressed && styles.pressed]}
+          >
+            <Feather name="sliders" size={19} color={colors.icons.information} accessible={false} />
+            <Text style={[styles.label, styles.rowText]}>{t('Setup')}</Text>
+            <Feather name="chevron-right" size={17} color={colors.muted} accessible={false} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('Getting started')}
+            onPress={() => setGuideOpen(true)}
+            style={({ pressed }) => [styles.settingRow, styles.divider, pressed && styles.pressed]}
+          >
+            <Feather name="book-open" size={19} color={colors.icons.information} accessible={false} />
+            <Text style={[styles.label, styles.rowText]}>{t('Getting started')}</Text>
+            <Feather name="chevron-right" size={17} color={colors.muted} accessible={false} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={t('Privacy Policy')}
+            onPress={() => router.navigate('/privacy')}
+            style={({ pressed }) => [styles.settingRow, styles.divider, pressed && styles.pressed]}
+          >
+            <Feather name="shield" size={19} color={colors.icons.information} accessible={false} />
+            <Text style={[styles.label, styles.rowText]}>{t('Privacy Policy')}</Text>
+            <Feather name="chevron-right" size={17} color={colors.muted} accessible={false} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="link"
             accessibilityLabel={t('About')}
             onPress={() => router.navigate('/about')}
             style={({ pressed }) => [styles.settingRow, styles.divider, pressed && styles.pressed]}
@@ -222,6 +260,9 @@ export function ProfileScreen() {
         </View>
         {themeFailed && <Text accessibilityRole="alert" style={styles.error}>{t('Could not save your theme. Please try again.')}</Text>}
         {accountVisibilitySaveFailed && <Text accessibilityRole="alert" style={styles.error}>{t('Could not save balance visibility. Please try again.')}</Text>}
+        <LockSettings />
+        <BackupExport canExport={!!ledger && name !== null}
+          ready={(!!ledger || loadError) && ready && !updating && !saving && !savingAccountVisibility && !profileLoading && busyImage === null} />
         <DataReset canResetAll={(name !== null || loadFailed) && busyImage === null} onResetAll={clearProfile} />
       </ScrollView>
 
@@ -271,6 +312,7 @@ export function ProfileScreen() {
         )}
         {saveFailed && <Text accessibilityRole="alert" style={styles.error}>{t(sheet === 'name' ? 'Could not save your profile. Please try again.' : 'Could not save your language. Please try again.')}</Text>}
       </BottomSheet>
+      {guideOpen && <UserGuide onClose={() => setGuideOpen(false)} />}
       {showBalanceEditor && <FinanceScreen page="set-balance" onCloseAction={() => setShowBalanceEditor(false)} />}
     </SafeAreaView>
   );
@@ -278,7 +320,7 @@ export function ProfileScreen() {
 
 const useStyles = createThemedStyles((colors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { width: '100%', maxWidth: 560, alignSelf: 'center', padding: 20, gap: 12 },
+  content: { ...pageContent, gap: spacing.group },
   sectionTitle: { ...typography.sectionTitle, color: colors.ink, marginTop: 6 },
   panel: { backgroundColor: colors.surface, borderBottomColor: colors.cardDivider, borderBottomWidth: 1, borderRadius: surfaceRadius },
   profileRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
@@ -292,16 +334,16 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
   photoButton: { width: 44, height: 44, borderRadius: surfaceRadius, backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
   removePhotoButton: { backgroundColor: 'transparent' },
   rowText: { flex: 1, minWidth: 0 },
-  label: { color: colors.ink, fontSize: 15, fontWeight: '700' },
-  value: { color: colors.muted, fontSize: 14, flexShrink: 1 },
-  settingRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingHorizontal: 14, paddingVertical: 8 },
+  label: { color: colors.ink, ...typography.label },
+  value: { color: colors.muted, ...typography.supporting, flexShrink: 1 },
+  settingRow: { ...settingsRow },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.cardDivider },
   pressed: { opacity: 0.65 },
   input: { minHeight: 50, paddingHorizontal: 14, borderRadius: surfaceRadius, borderColor: colors.border, borderWidth: 1, backgroundColor: colors.surface, color: colors.ink, fontSize: 16 },
   saveButton: { minHeight: 48, borderRadius: surfaceRadius, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
-  saveLabel: { color: colors.onPrimary, fontSize: 15, fontWeight: '700' },
+  saveLabel: { color: colors.onPrimary, ...typography.button },
   languageChoices: { gap: 8 },
   errorRow: { gap: 8, alignItems: 'flex-start' },
   error: { marginTop: 6, color: colors.error },
-  link: { color: colors.accent, fontWeight: '700' },
+  link: { color: colors.accent, ...typography.cardTitle },
 }));

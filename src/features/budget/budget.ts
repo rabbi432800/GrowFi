@@ -8,7 +8,7 @@ type PocketPeriod = (typeof pocketPeriods)[number];
 export const pocketMoneyId = 'pocket-money';
 
 export type BudgetCategory = { id: string; name: string; limit: number };
-export type BudgetPlan = { categories: BudgetCategory[]; pocket: Record<PocketPeriod, number> };
+export type BudgetPlan = { defaultsApplied?: boolean; useLegacyLimit?: boolean; categories: BudgetCategory[]; pocket: Record<PocketPeriod, number> };
 
 export function budgetNameKey(name: string) {
   return name.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -19,7 +19,7 @@ export function readBudget(plan?: BudgetPlan): BudgetPlan {
   const names = new Set<string>();
   const categories = Array.isArray(plan?.categories) ? plan.categories.filter((item) => {
     if (!item || typeof item.id !== 'string' || !item.id || ids.has(item.id) ||
-      typeof item.name !== 'string' || !validMoney(item.limit) || item.limit === 0) return false;
+      typeof item.name !== 'string' || !validMoney(item.limit)) return false;
     const name = budgetNameKey(item.name);
     if (!name || names.has(name)) return false;
     ids.add(item.id);
@@ -34,7 +34,11 @@ export function readBudget(plan?: BudgetPlan): BudgetPlan {
   for (const period of pocketPeriods) {
     if (!validMoney(pocket[period])) pocket[period] = 0;
   }
-  return { categories, pocket };
+  return {
+    categories, pocket,
+    ...(plan?.defaultsApplied ? { defaultsApplied: true } : {}),
+    ...(plan?.useLegacyLimit ? { useLegacyLimit: true } : {}),
+  };
 }
 
 export function plannedMonthlyBudget(plan: BudgetPlan) {

@@ -1,3 +1,6 @@
+import { validateLedger } from './ledgerValidation';
+import type { Dream } from '../dreams/model';
+import type { Investment } from '../investments/model';
 import type { BudgetPlan } from '../budget/budget';
 import type { Loan } from '../loans/loans';
 import type { SignaturePlan } from '../signature/plan';
@@ -10,11 +13,25 @@ export const accounts = {
   stored: { name: 'Hand Cash · Stored', short: 'Stored' },
 };
 
-export type Account = keyof typeof accounts;
+type CustomBankId = `bank-${number}`;
+export type BankId = CustomBankId | 'city' | 'dbbl' | 'bkash';
+export const bankTypes = ['Bank account', 'Savings account', 'Current account', 'Mobile banking'] as const;
+export function isBank(id: Account): id is BankId {
+  return id !== 'wallet' && id !== 'stored';
+}
+
+export function defaultBankType(id?: BankId) {
+  return id === 'bkash' ? 'Mobile banking' : 'Bank account';
+}
+export type Account = keyof typeof accounts | BankId;
+export type Bank = { name: string; type?: typeof bankTypes[number]; logo?: string };
+type AccountInfo = Bank & { short: string };
 export const accountIds = Object.keys(accounts) as Account[];
 export type EntryKind = 'income' | 'expense' | 'savings' | 'protected';
 
 interface Activity {
+  investmentId?: string;
+  eventId?: string;
   amount: number;
   note: string;
   timestamp: number;
@@ -25,6 +42,7 @@ export interface Entry extends Activity {
   account?: Account;
   unfundedSavings?: true;
   budgetCategoryId?: string | null;
+  categoryName?: string;
 }
 
 export interface Transfer extends Activity {
@@ -49,14 +67,48 @@ export function adjustmentReasons(difference: number): AdjustmentReason[] {
 }
 
 export interface Ledger {
+  dreams?: Dream[];
   balances: Record<Account, number>;
-  entries: (Entry | Transfer | Adjustment)[];
+  banks?: Partial<Record<BankId, Bank>>;
+  investments?: Investment[];
+  entries: (Entry | Transfer | Adjustment | (Activity & { kind: 'investment'; account: Account }))[];
   loans: Loan[];
   signature?: SignaturePlan;
   budget?: BudgetPlan;
 }
 
-type StoredLedger = Pick<Ledger, 'entries' | 'signature' | 'budget'> & { balances: Partial<Ledger['balances']>; loans?: Loan[] };
+export function accountList(banks?: Ledger['banks']) {
+  const lookup: Record<Account, AccountInfo> = { ...accounts };
+  const ids = [...accountIds];
+  for (const id of Object.keys(banks ?? {}) as BankId[]) {
+    const bank = banks?.[id];
+    const custom = /^bank-\d+$/.test(id);
+    if ((!custom && !['city', 'dbbl', 'bkash'].includes(id)) || !bank?.name) continue;
+    lookup[id] = { ...bank, short: bank.name };
+    if (custom) ids.push(id);
+  }
+  return { accounts: lookup, accountIds: ids };
+}
+
+export function saveBank(ledger: Ledger, bank: Bank, opening: number, existing?: BankId): Ledger {
+  const name = bank.name.trim().replace(/\s+/g, ' ');
+  if (!name || !Number.isSafeInteger(opening) || opening < 0) throw new Error('Invalid bank details');
+  const list = accountList(ledger.banks);
+  if (list.accountIds.some((id) => id !== existing && list.accounts[id].name.toLowerCase() === name.toLowerCase())) {
+    throw new Error('Duplicate bank name');
+  }
+  if (existing && !list.accountIds.includes(existing)) throw new Error('Unknown bank');
+  let index = 1;
+  while (`bank-${index}` in ledger.balances) index++;
+  const id: BankId = existing ?? `bank-${index}`;
+  return {
+    ...ledger,
+    banks: { ...ledger.banks, [id]: { ...bank, name } },
+    balances: existing ? ledger.balances : { ...ledger.balances, [id]: opening },
+  };
+}
+
+type StoredLedger = Pick<Ledger, 'dreams' | 'entries' | 'signature' | 'budget' | 'banks' | 'investments'> & { balances: Partial<Record<keyof typeof accounts, number>> & Record<CustomBankId, number>; loans?: Loan[] };
 
 interface LegacyLedger {
   balance: number;
@@ -73,15 +125,19 @@ export function restoreLedger(stored: string | null): Ledger {
   if (stored === null) return emptyLedger;
   const data: StoredLedger | LegacyLedger = JSON.parse(stored);
 
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid ledger.');
   if ('balances' in data) {
-    return { balances: { ...emptyLedger.balances, ...data.balances }, entries: data.entries, loans: data.loans ?? [],
-      signature: data.signature, ...(data.budget === undefined ? {} : { budget: data.budget }) };
+    validateLedger(data);
+    return { ...data, balances: { ...emptyLedger.balances, ...data.balances }, loans: data.loans ?? [] };
   }
-  return {
+  if (!Number.isSafeInteger(data.balance)) throw new Error('Invalid legacy balance.');
+  const migrated = {
     balances: { ...emptyLedger.balances, wallet: data.balance },
     entries: data.entries,
     loans: [],
   };
+  validateLedger(migrated);
+  return migrated;
 }
 
 const taka = new Intl.NumberFormat('en-BD', { maximumFractionDigits: 2 });
@@ -220,6 +276,10 @@ export function summarizeProtectedMoney(entries: Ledger['entries'], start: Date,
 
 export function recordEntry(ledger: Ledger, entry: Entry): Ledger {
   const balances = { ...ledger.balances };
+  if (entry.kind === 'expense' && entry.budgetCategoryId && !entry.categoryName) {
+    const category = ledger.budget?.categories?.find((item) => item.id === entry.budgetCategoryId);
+    if (category) entry = { ...entry, categoryName: category.name };
+  }
   const unfunded = entry.kind === 'savings' && entry.amount > 0 &&
     (!entry.account || balances[entry.account] < entry.amount);
   if (entry.kind !== 'protected' && entry.account) {
@@ -246,29 +306,6 @@ export function recordTransfer(ledger: Ledger, transfer: Transfer): Ledger {
       [to]: ledger.balances[to] + amount,
     },
     entries: [transfer, ...ledger.entries],
-  };
-}
-
-export function recordAdjustment(
-  ledger: Ledger,
-  account: Account,
-  actualBalance: number,
-  reason: AdjustmentReason,
-  note: string,
-  timestamp: number,
-): Ledger {
-  const amount = actualBalance - ledger.balances[account];
-  if (!Number.isSafeInteger(actualBalance) || !Number.isSafeInteger(amount)) {
-    throw new Error('Enter a valid actual balance.');
-  }
-  if (amount === 0) throw new Error('The balances already match.');
-  if (!adjustmentReasons(amount).includes(reason)) throw new Error('Choose a reason for this difference.');
-
-  const entry: Adjustment = { kind: 'adjustment', account, amount, reason, note, timestamp };
-  return {
-    ...ledger,
-    balances: { ...ledger.balances, [account]: actualBalance },
-    entries: [entry, ...ledger.entries],
   };
 }
 
@@ -320,7 +357,7 @@ function summarizeFees(entries: Ledger['entries']) {
 
   for (const entry of entries) {
     if (entry.kind !== 'transfer' || entry.fee === 0) continue;
-    byAccount[entry.from] += entry.fee;
+    byAccount[entry.from] = (byAccount[entry.from] ?? 0) + entry.fee;
     total += entry.fee;
     count += 1;
   }

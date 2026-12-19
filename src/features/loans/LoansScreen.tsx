@@ -1,3 +1,4 @@
+import { pageContent, spacing } from '../theme/spacing';
 import { Feather } from '@react-native-vector-icons/feather';
 import { useContext, useMemo, useRef, useState } from 'react';
 import {
@@ -9,12 +10,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { normalizeDigits, parseAmount } from '../dashboard/ledger';
 import { useLedger } from '../dashboard/LedgerProvider';
 import { useLanguage } from '../i18n/LanguageProvider';
+import { PageHeader } from '../navigation/PageHeader';
 import { BottomNavigationInset } from '../navigation/BottomNavigationInset';
 import { createThemedStyles, useAppTheme } from '../theme/AppThemeProvider';
 import { typography } from '../theme/typography';
 import { surfaceRadius } from '../theme/palettes';
 import { BottomSheet } from '../ui/BottomSheet';
-import { WealthOrbitLoader } from '../ui/WealthOrbitLoader';
+import { LedgerState } from '../dashboard/LedgerState';
 import { addLoan, addLoanPayment, amountOutstanding, summarizeLoans, todayAsDate } from './loans';
 import type { Loan, LoanDirection } from './loans';
 
@@ -81,15 +83,11 @@ export function LoansScreen() {
 
   if (!ledger) {
     return (
-      <SafeAreaView style={[styles.screen, styles.loading, { paddingBottom: 20 + navigationInset }]} edges={['left', 'right']}>
-        {loadError ? (
-          <>
-            <Text style={styles.sectionTitle}>{t('Could not load your records.')}</Text>
-            <Pressable accessibilityRole="button" onPress={retry} style={styles.primaryButton}>
-              <Text style={styles.primaryText}>{t('Try again')}</Text>
-            </Pressable>
-          </>
-        ) : <WealthOrbitLoader text={t('Loading GrowFi…')} />}
+      <SafeAreaView style={styles.screen} edges={['left', 'right']}>
+        <View style={styles.content}><PageHeader title={t('Borrow & Lend')} /></View>
+        <View style={[styles.loading, { paddingBottom: 20 + navigationInset }]}>
+          {<LedgerState failed={loadError} retry={retry} />}
+        </View>
       </SafeAreaView>
     );
   }
@@ -104,7 +102,7 @@ export function LoansScreen() {
         contentContainerStyle={[styles.content, { paddingBottom: 36 + navigationInset }]}
         ListHeaderComponent={(
           <View style={styles.header}>
-            <Text accessibilityRole="header" style={styles.title}>{t('Borrow & Lend')}</Text>
+            <PageHeader title={t('Borrow & Lend')} />
             <View style={styles.totals}>
               <LoanTotal label={t('Total to receive')} amount={totals.receivable} />
               <LoanTotal label={t('Total to repay')} amount={totals.payable} payable />
@@ -205,31 +203,30 @@ function LoanCard({ loan, onRepay }: { loan: Loan; onRepay: () => void }) {
 
 const useStyles = createThemedStyles((colors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  loading: { alignItems: 'center', justifyContent: 'center', gap: 16, padding: 20 },
-  content: { width: '100%', maxWidth: 560, alignSelf: 'center', padding: 20 },
-  header: { gap: 15, marginBottom: 12 },
-  title: { ...typography.screenTitle, color: colors.ink },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 20 },
+  content: { ...pageContent },
+  header: { gap: spacing.section, marginBottom: spacing.group },
   sectionTitle: { ...typography.sectionTitle, color: colors.ink, flexShrink: 1 },
   totals: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  totalCard: { flex: 1, minWidth: 130, gap: 8, padding: 16, borderRadius: surfaceRadius, backgroundColor: colors.receivable, borderBottomWidth: 1, borderBottomColor: colors.cardDivider },
+  totalCard: { flex: 1, minWidth: 130, gap: 8, padding: spacing.card, borderRadius: surfaceRadius, backgroundColor: colors.receivable, borderBottomWidth: 1, borderBottomColor: colors.cardDivider },
   payableCard: { backgroundColor: colors.payable },
   totalIcon: { alignSelf: 'center' },
   totalLabel: { textAlign: 'center' },
   totalAmount: { ...typography.amount, color: colors.ink, textAlign: 'center' },
-  muted: { color: colors.muted, fontSize: 14 },
+  muted: { color: colors.muted, ...typography.supporting },
   primaryButton: { minHeight: 50, flexDirection: 'row', gap: 8, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12, borderRadius: surfaceRadius, backgroundColor: colors.primary },
-  primaryText: { color: colors.onPrimary, fontSize: 15, fontWeight: '700', textAlign: 'center' },
-  loanCard: { gap: 8, padding: 16, borderRadius: surfaceRadius, borderBottomWidth: 1, borderBottomColor: colors.cardDivider, backgroundColor: colors.surface, marginBottom: 10 },
+  primaryText: { color: colors.onPrimary, ...typography.button },
+  loanCard: { gap: 8, padding: spacing.card, borderRadius: surfaceRadius, borderBottomWidth: 1, borderBottomColor: colors.cardDivider, backgroundColor: colors.surface, marginBottom: 10 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   loanDetails: { flex: 1, minWidth: 0, gap: 3 },
   amount: { ...typography.rowAmount, color: colors.ink, maxWidth: '46%', textAlign: 'right' },
   paymentRow: { borderTopWidth: 1, borderTopColor: colors.cardDivider, paddingTop: 8 },
   textButton: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
-  link: { color: colors.accent, fontWeight: '700', fontSize: 14 },
+  link: { color: colors.accent, ...typography.field },
   option: { flex: 1, minWidth: 112, minHeight: 44, justifyContent: 'center', paddingHorizontal: 8, borderRadius: surfaceRadius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
-  optionText: { color: colors.ink, fontSize: 16, fontWeight: '800', textAlign: 'center' },
+  optionText: { color: colors.ink, ...typography.button },
   selectedOption: { backgroundColor: colors.selected, borderColor: colors.accent },
-  fieldLabel: { color: colors.ink, fontSize: 14, fontWeight: '700', marginTop: 12, marginBottom: 4 },
+  fieldLabel: { color: colors.ink, ...typography.field, marginTop: 12, marginBottom: 4 },
   input: { minHeight: 50, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: surfaceRadius, color: colors.ink, fontSize: 16, paddingHorizontal: 14 },
   error: { color: colors.error, marginTop: 8 },
   saveButton: { marginTop: 16 },

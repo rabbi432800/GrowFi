@@ -5,7 +5,7 @@ import Svg, { Circle } from 'react-native-svg';
 
 import { useLanguage } from '../i18n/LanguageProvider';
 import { createThemedStyles, useAppTheme } from '../theme/AppThemeProvider';
-import { typography } from '../theme/typography';
+import { dashboardType, typography } from '../theme/typography';
 import { spendingPeriods, summarizeSpending } from './ledger';
 import type { Ledger, SpendingPeriod } from './ledger';
 
@@ -24,7 +24,7 @@ export function SpendingBreakdown({ entries, now }: { entries: Ledger['entries']
     ? `${dateLabel.format(start)} – ${dateLabel.format(new Date(end.getFullYear(), end.getMonth(), end.getDate() - 1))}`
     : period === 'This month' ? monthLabel.format(start)
       : period === 'This year' ? yearLabel.format(start.getFullYear()) : dateLabel.format(start);
-  const segmentColors = [colors.primary, '#EC63A1', '#F3A0C6', '#F8D0E3'];
+  const segmentColors = [colors.primary, colors.chart.savings, colors.chart.other, colors.chart.income];
 
   return (
     <View style={styles.card}>
@@ -116,13 +116,13 @@ export function SpendingBreakdown({ entries, now }: { entries: Ledger['entries']
 
 const useStyles = createThemedStyles((colors) => StyleSheet.create({
   card: {
-    marginTop: 16, gap: 9, padding: 15, borderRadius: 18,
-    borderWidth: 1, borderColor: colors.cardDivider, backgroundColor: colors.surface,
+    marginTop: 16, marginHorizontal: -12, gap: 9, paddingVertical: 15, paddingHorizontal: 12, borderRadius: 18,
+    backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.cardDivider,
   },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginVertical: -7 },
   heading: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  title: { ...typography.sectionTitle, color: colors.ink, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
-  detail: { color: colors.muted, fontSize: 13 },
+  title: { ...dashboardType.heading, color: colors.ink, flexShrink: 1, textAlign: 'center' },
+  detail: { color: colors.muted, ...typography.caption },
   centered: { textAlign: 'center' },
   filterButton: { minHeight: 44, maxWidth: '48%', justifyContent: 'center' },
   filterLabel: {
@@ -132,16 +132,16 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
   filterMenu: { alignSelf: 'flex-end', minWidth: 140, maxWidth: '100%', padding: 3, borderWidth: 1, borderColor: colors.cardDivider, borderRadius: 9 },
   filterOption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 44, paddingHorizontal: 9 },
   pressed: { opacity: 0.7 },
-  periodLabel: { color: colors.ink, fontSize: 12, fontWeight: '700', flexShrink: 1 },
+  periodLabel: { color: colors.ink, ...typography.compact, flexShrink: 1 },
   chart: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 14 },
   ring: { width: 132, height: 132 },
   center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 22 },
   totalLabel: { color: colors.muted, fontSize: 11, textAlign: 'center', maxWidth: '100%' },
-  total: { ...typography.metric, color: colors.primary, maxWidth: '100%', textAlign: 'center' },
+  total: { ...dashboardType.amount, color: colors.primary, maxWidth: '100%', textAlign: 'center' },
   legend: { flexGrow: 1, flexBasis: 130, gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   label: { flex: 1, minWidth: 0, gap: 2 },
-  name: { ...typography.cardTitle, color: colors.ink },
-  percent: { color: colors.ink, fontSize: 13, fontWeight: '700' },
+  name: { ...dashboardType.label, color: colors.ink },
+  percent: { ...dashboardType.percentage, color: colors.ink },
 }));

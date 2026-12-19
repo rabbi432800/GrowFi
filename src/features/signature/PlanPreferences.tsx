@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 
-import { accountIds, accounts, normalizeDigits, parseAmount } from '../dashboard/ledger';
+import { useAccounts } from '../dashboard/useAccounts';
+import { normalizeDigits, parseAmount } from '../dashboard/ledger';
 import { useAppTheme } from '../theme/AppThemeProvider';
 import { Action, Field, Panel, useSignatureStyles } from './SignatureDetails';
 import { useSignatureText } from './copy';
@@ -9,9 +10,11 @@ import { dateKey, dayNumber, standardPulseWeights, validWeights } from './plan';
 import type { Account } from '../dashboard/ledger';
 import type { PulseMetric, SignaturePlan } from './plan';
 
-export function PlanPreferences({ mode, plan, busy, onSave }: {
+export function PlanPreferences({ mode, plan, busy, onSave, linkedFund = false }: {
+  linkedFund?: boolean;
   mode: 'safe' | 'pulse'; plan: SignaturePlan; busy: boolean; onSave: (next: SignaturePlan) => Promise<boolean>;
 }) {
+  const { accounts, accountIds } = useAccounts();
   const styles = useSignatureStyles();
   const { colors } = useAppTheme();
   const { say, t, translateLabel } = useSignatureText();
@@ -31,7 +34,7 @@ export function PlanPreferences({ mode, plan, busy, onSave }: {
 
   function submit() {
     const today = dateKey(new Date());
-    const reserveValue = parseAmount(reserve.trim() || '0');
+    const reserveValue = linkedFund ? plan.emergencyReserve : parseAmount(reserve.trim() || '0');
     const incomeDate = normalizeDigits(income.trim());
     const budgetEnd = normalizeDigits(end.trim());
     const monthlyPayday = Number(normalizeDigits(payday.trim()));
@@ -49,7 +52,7 @@ export function PlanPreferences({ mode, plan, busy, onSave }: {
 
     const monthlyBudget = parseAmount(budget.trim() || '0');
     const monthlySavingsTarget = parseAmount(savings.trim() || '0');
-    const amount = fund.trim() === '' ? undefined : parseAmount(fund.trim());
+    const amount = linkedFund || fund.trim() === '' ? undefined : parseAmount(fund.trim());
     const values = normalizeDigits(weights).split(',').map((value) => Number(value.trim()));
     if (monthlyBudget === null || monthlySavingsTarget === null || amount === null || !validWeights(values)) {
       setError(true);
@@ -74,12 +77,13 @@ export function PlanPreferences({ mode, plan, busy, onSave }: {
         <>
           <Field label={say('Monthly spending budget')} numeric value={budget} onChange={setBudget} />
           <Field label={say('Monthly savings target')} numeric value={savings} onChange={setSavings} />
-          <Field label={say('Emergency fund balance')} numeric value={fund} onChange={setFund} />
+          {linkedFund ? <Text style={styles.muted}>{say('Emergency fund synced from Dream Goals')}</Text>
+            : <Field label={say('Emergency fund balance')} numeric value={fund} onChange={setFund} />}
           <Field label={say('Pulse scoring weights')} value={weights} onChange={setWeights} />
           <Text style={styles.muted}>{say('Enter five positive weights totaling 100')}</Text>
         </>
       )}
-      <Field label={say(mode === 'safe' ? 'Emergency reserve' : 'Emergency target')} numeric value={reserve} onChange={setReserve} />
+      {!linkedFund && <Field label={say(mode === 'safe' ? 'Emergency reserve' : 'Emergency target')} numeric value={reserve} onChange={setReserve} />}
       {mode === 'safe' && (
         <>
           <Text style={styles.muted}>{say('Exclude locked or inaccessible accounts')}</Text>

@@ -1,3 +1,7 @@
+import { FirstVisitGuide } from '../features/guide/UserGuide';
+import { AppLock } from '../features/security/AppLock';
+import { RestoreContext } from '../features/backup/RestoreContext';
+import { DreamAchievements } from '../features/dreams/Achievements';
 import { BlurTargetView } from 'expo-blur';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -7,8 +11,12 @@ import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, Text, useWin
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FinanceScreen } from '../features/dashboard/FinanceScreen';
+import { OpenProtectedChart } from '../features/dashboard/ProtectedChart';
+import { ProtectedChartPopup } from '../features/dashboard/ProtectedChartPopup';
+import type { Period } from '../features/dashboard/reportData';
 import { LedgerProvider } from '../features/dashboard/LedgerProvider';
 import { LanguageProvider, useLanguage } from '../features/i18n/LanguageProvider';
+import { PageBreadcrumb } from '../features/navigation/Breadcrumb';
 import { BottomNavigation } from '../features/navigation/BottomNavigation';
 import { BottomNavigationInset } from '../features/navigation/BottomNavigationInset';
 import { ProfileProvider } from '../features/profile/ProfileProvider';
@@ -33,14 +41,19 @@ const navigationThemes = {
 const logoZoomStops = [0, 0.25, 0.5, 0.75, 1];
 
 export default function RootLayout() {
+  const [revision, setRevision] = useState(0);
   return (
-    <LanguageProvider>
-      <AppThemeProvider>
-        <ProfileProvider>
-          <AppLayout />
-        </ProfileProvider>
-      </AppThemeProvider>
-    </LanguageProvider>
+    <RestoreContext.Provider value={() => setRevision(value => value + 1)}>
+      <LanguageProvider key={revision}>
+        <AppThemeProvider>
+          <AppLock>
+            <ProfileProvider>
+              <AppLayout />
+            </ProfileProvider>
+          </AppLock>
+        </AppThemeProvider>
+      </LanguageProvider>
+    </RestoreContext.Provider>
   );
 }
 
@@ -52,6 +65,8 @@ function AppLayout() {
   const reduceMotion = useReducedMotion();
   const [showIntro, setShowIntro] = useState(true);
   const [entryOpen, setEntryOpen] = useState(false);
+  const [chartPeriod, setChartPeriod] = useState<Period | null>(null);
+  const overlayOpen = showIntro || entryOpen || chartPeriod !== null;
   const [navigationHeight, setNavigationHeight] = useState(0);
   const screenBackdrop = useRef<ComponentRef<typeof View>>(null);
   const [logoState, setLogoState] = useState<'loading' | 'ready' | 'failed'>('loading');
@@ -119,33 +134,45 @@ function AppLayout() {
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <StatusBar style={showIntro || mode === 'dark' ? 'light' : 'dark'} />
       <LedgerProvider>
-        <View
+        <BlurTargetView ref={screenBackdrop}
           style={styles.root}
-          accessibilityElementsHidden={showIntro || entryOpen}
-          importantForAccessibility={showIntro || entryOpen ? 'no-hide-descendants' : 'auto'}
-          pointerEvents={showIntro || entryOpen ? 'none' : 'auto'}
+          accessibilityElementsHidden={overlayOpen}
+          importantForAccessibility={overlayOpen ? 'no-hide-descendants' : 'auto'}
+          pointerEvents={overlayOpen ? 'none' : 'auto'}
         >
-          <BlurTargetView ref={screenBackdrop} style={styles.root}>
+          <OpenProtectedChart.Provider value={setChartPeriod}>
             <View style={{ height: top }} />
+            <PageBreadcrumb />
             <BottomNavigationInset.Provider value={navigationHeight}>
               <ThemeProvider value={navigationThemes[mode]}>
                 <Stack screenOptions={{ headerShown: false, animation: 'none' }}>
                   <Stack.Screen name="safe-spend" options={detailTransition} />
                   <Stack.Screen name="pulse" options={detailTransition} />
                   <Stack.Screen name="bloom" options={detailTransition} />
+                  <Stack.Screen name="expense-category" options={detailTransition} />
                   <Stack.Screen name="budget" options={detailTransition} />
+                  <Stack.Screen name="dream-goals" options={detailTransition} />
+                  <Stack.Screen name="dream-goal" options={detailTransition} />
+                  <Stack.Screen name="investments" options={detailTransition} />
+                  <Stack.Screen name="investment" options={detailTransition} />
+                  <Stack.Screen name="investment-reports" options={detailTransition} />
+                  <Stack.Screen name="setup" options={detailTransition} />
+                  <Stack.Screen name="privacy" options={detailTransition} />
                   <Stack.Screen name="about" options={detailTransition} />
                 </Stack>
               </ThemeProvider>
             </BottomNavigationInset.Provider>
-          </BlurTargetView>
+          </OpenProtectedChart.Provider>
           <BottomNavigation
             entryOpen={entryOpen}
             onLayout={({ nativeEvent }) => setNavigationHeight(nativeEvent.layout.height)}
             onAddEntry={() => setEntryOpen(true)}
           />
-        </View>
+        </BlurTargetView>
+        {chartPeriod && <ProtectedChartPopup initial={chartPeriod} target={screenBackdrop} onClose={() => setChartPeriod(null)} />}
         {entryOpen && <FinanceScreen page="entry" blurTarget={screenBackdrop} onCloseAction={() => setEntryOpen(false)} />}
+        <DreamAchievements />
+        <FirstVisitGuide afterIntro={!showIntro} />
       </LedgerProvider>
       {showIntro && (
         <Animated.View style={[styles.intro, { opacity }]}>

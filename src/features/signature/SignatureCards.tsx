@@ -33,7 +33,7 @@ export function PulseStatus({ score }: { score: number }) {
   return <Text style={[stylesForStatus.status, { color: palette[band] }]}>{say(bands[band])}</Text>;
 }
 
-const stylesForStatus = StyleSheet.create({ status: { fontWeight: '700', fontSize: 12, textAlign: 'center' } });
+const stylesForStatus = StyleSheet.create({ status: { fontWeight: '500', fontSize: 12, textAlign: 'center' } });
 
 type FeatureHref = '/safe-spend' | '/pulse' | '/bloom';
 
@@ -103,7 +103,7 @@ export function SignatureCards({ ledger, now, visible, inViewport, onLayout }: {
     <View style={styles.section} onLayout={onLayout}>
       <FeatureCard href="/safe-spend" label={`${say('GrowFi SafeSpend')}. ${visible && safe.daily !== null ? formatAmount(safe.daily) : show || safeNote}`}
         accent animate={animate}>
-        <View style={[styles.headingIcon, styles.safeIcon]}>
+        <View style={styles.headingIcon}>
           <GrowFiIcon name="shield" size={32} color={colors.icons.dashboard.shield} detailColor={colors.surface} />
         </View>
         <Text style={styles.title}>{say('GrowFi SafeSpend')}</Text>
@@ -117,7 +117,7 @@ export function SignatureCards({ ledger, now, visible, inViewport, onLayout }: {
       <View style={styles.row}>
         <FeatureCard href="/pulse" label={`GrowFi Pulse. ${score !== null ? `${number(score)} / 100. ${say(bands[scoreBand(score)])}` : show || say('Insufficient data')}`}
           half animate={animate}>
-          <View style={[styles.headingIcon, styles.pulseIcon]}>
+          <View style={styles.headingIcon}>
             <PulseIconMotion score={score} animate={animate}>
               <GrowFiIcon name="pulse" size={32} color={colors.icons.dashboard.pulse} detailColor={colors.surface} />
             </PulseIconMotion>
@@ -133,7 +133,7 @@ export function SignatureCards({ ledger, now, visible, inViewport, onLayout }: {
         </FeatureCard>
         <FeatureCard href="/bloom" label={`GrowFi Bloom. ${visible ? `${say('Level {n}', number(garden.earnedLevel))}. ${gardenStatus}` : show}`}
           half animate={animate}>
-          <View style={[styles.headingIcon, styles.bloomIcon]}>
+          <View style={styles.headingIcon}>
             <GrowFiIcon name="bloom" size={32} color={colors.icons.dashboard.bloom} />
           </View>
           <Text style={styles.title}>Bloom</Text>
@@ -162,13 +162,10 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
   small: { minHeight: 164, flex: 1, justifyContent: 'space-between', gap: 2 },
   accent: { backgroundColor: colors.highlighted },
   headingIcon: { alignSelf: 'center', width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  safeIcon: { backgroundColor: `${colors.icons.dashboard.shield}18` },
-  pulseIcon: { backgroundColor: `${colors.icons.dashboard.pulse}18` },
-  bloomIcon: { backgroundColor: `${colors.icons.dashboard.bloom}18` },
-  title: { color: colors.ink, fontSize: 14, fontWeight: '700', textAlign: 'center' },
+  title: { color: colors.ink, fontSize: 14, fontWeight: '500', textAlign: 'center' },
   allowance: { alignItems: 'center' },
-  amount: { ...typography.amount, color: colors.ink, lineHeight: 27, maxWidth: '100%', textAlign: 'center' },
+  amount: { ...typography.amount, fontWeight: '600', color: colors.ink, lineHeight: 27, maxWidth: '100%', textAlign: 'center' },
   symbol: { fontSize: 17 },
-  supportCenter: { color: colors.muted, fontSize: 12, lineHeight: 15, fontWeight: '600', textAlign: 'center' },
+  supportCenter: { color: colors.muted, ...typography.compact, textAlign: 'center' },
   placeholder: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 8 },
 }));

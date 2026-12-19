@@ -19,7 +19,7 @@ Pulse is GrowFi’s wellness indicator. Every category is bounded to 0–100.
 | Savings consistency | 30% | The lower of net verified savings as a percentage of the prorated target and the percentage of elapsed weeks containing a verified contribution. |
 | Budget discipline | 25% | 100 minus the percentage over the prorated spending budget, floored at zero. Requires recorded spending. |
 | Expense-to-income ratio | 20% | 100 × (1 − recorded expenses ÷ recorded income), floored at zero. Requires positive income and recorded spending. |
-| Emergency fund progress | 15% | The last recorded emergency fund balance as a percentage of the target. Requires a recorded balance and a positive target. |
+| Emergency fund progress | 15% | Combined funded balances of unarchived Emergency Fund goals divided by their combined targets, capped at 100%. This includes allocated deposit principal. When no such goal exists, use the last manual balance and target. |
 | On-time payments | 10% | The percentage of tracked obligations due during the period that were paid by their due dates. Overdue unpaid obligations count as missed. |
 
 The score is the weighted average of available categories when at least two categories with a combined weight of at least 40% have evidence. Weights are editable and must sum to 100. Pulse derives recent monthly history from the ledger using the current scoring model and targets. The current score covers the current month to date. Trend uses the same elapsed days last month and the categories available in both periods.
@@ -35,3 +35,11 @@ Milestones are editable percentages of the total active savings targets. Default
 GrowFi’s existing AsyncStorage ledger key, `growfi:ledger:v1`, remains in use. Older records receive default settings in memory. The next save can add an optional `signature` object containing preferences, tracked bills, documented payment dates, reserve snapshots, savings goals, and unique earned stages. The optional funding-verification flag is saved with new savings entries when applicable. Ledger changes and newly earned badges are committed together through the existing serialized write path. A finance reset clears these settings along with the ledger.
 
 Run `node tests/signature-calculations.test.cjs` and `node tests/signature-components.test.cjs` for calculation, migration, navigation, and privacy checks.
+
+### Local ledger recovery
+
+GrowFi checks the structure, dates, amounts and related records before saving or loading the finance ledger. Each successful primary save also attempts to refresh one local recovery copy. A failed secondary write leaves the primary save committed and displays a warning. The next successful read repairs a missing or stale copy.
+
+If the primary value is missing or invalid, GrowFi validates the recovery copy first. It preserves a damaged primary value separately before replacing it and asks the user to review recent entries. If neither copy is usable it leaves the data untouched and shows the load error. A storage read failure does not trigger a restore. Both finance and full resets remove the ledger, recovery copy and damaged data.
+
+The recovery copy is on the same device. It cannot recover an uninstall, a lost device, or a missing document file. It stores the same attachment references as the ledger. It does not detect every incorrect value that still satisfies the validation rules.

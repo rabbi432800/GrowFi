@@ -3,6 +3,10 @@ import { useMemo } from 'react';
 import { useLanguage } from '../i18n/LanguageProvider';
 
 const copy = {
+  'Savings & Investments': ['সঞ্চয় ও বিনিয়োগ', 'Sparen und Anlagen'],
+  'Investment reports': ['বিনিয়োগ রিপোর্ট', 'Anlageberichte'],
+  'Investment details': ['বিনিয়োগের বিবরণ', 'Anlagedetails'],
+  'Investment calculator': ['বিনিয়োগ ক্যালকুলেটর', 'Anlagerechner'],
   'GrowFi SafeSpend': ['GrowFi SafeSpend', 'GrowFi SafeSpend'],
   'GrowFi Pulse': ['GrowFi Pulse', 'GrowFi Pulse'],
   'GrowFi Bloom': ['GrowFi Bloom', 'GrowFi Bloom'],
@@ -65,6 +69,9 @@ const copy = {
   'Savings consistency': ['নিয়মিত সঞ্চয়', 'Sparregelmäßigkeit'],
   'Budget discipline': ['বাজেট মেনে চলা', 'Budgetdisziplin'],
   'Expense-to-income ratio': ['আয়ের তুলনায় খরচ', 'Ausgaben-Einkommens-Verhältnis'],
+  'Dream Goals': ['স্বপ্নের লক্ষ্যগুলো', 'Sparziele'],
+  'Emergency fund synced from Dream Goals': ['জরুরি তহবিলের জমা ও লক্ষ্য ড্রিম গোলস থেকে স্বয়ংক্রিয়ভাবে নেওয়া হয়।', 'Guthaben und Ziel des Notfallfonds werden aus den Sparzielen übernommen.'],
+  'Add savings to your emergency fund in Dream Goals': ['ড্রিম গোলসে জরুরি তহবিলে আরও সঞ্চয় যোগ করুন।', 'Zahle mehr in deinen Notfallfonds unter Sparziele ein.'],
   'Emergency fund progress': ['জরুরি তহবিলের অগ্রগতি', 'Fortschritt des Notfallfonds'],
   'On-time payments': ['সময়ে পরিশোধ', 'Pünktliche Zahlungen'],
   'Savings formula': ['সঞ্চয় লক্ষ্যের পূরণ ও সঞ্চয় করা সপ্তাহের অনুপাতের মধ্যে কমটি। উত্তোলন নিট সঞ্চয় কমায়।', 'Der kleinere Wert aus Zielerfüllung und Anteil der Wochen mit Sparbeiträgen. Entnahmen reduzieren die Nettoersparnis.'],
@@ -131,6 +138,7 @@ const explanations: Partial<Record<SignatureMessage, string>> = {
   'Savings formula': 'The lower of the share of the prorated savings target reached and the share of weeks with a contribution. Withdrawals reduce net savings.',
   'Budget formula': 'Start at 100 and subtract the percentage by which expenses exceed the prorated monthly budget.',
   'Ratio formula': 'The percentage of recorded income left after expenses. Zero recorded income leaves this category unavailable.',
+  'Emergency fund synced from Dream Goals': 'Pulse uses the funded balance of emergency goals as a percentage of their combined target. Edit these amounts in Dream Goals.',
   'Reserve formula': 'The most recently recorded emergency fund balance as a percentage of the target.',
   'Obligation formula': 'The percentage of tracked bills due during the period that were paid on or before their due date.',
   'Pulse coverage explanation': 'Each category is scored from 0 to 100. GrowFi averages available scores by weight when at least two categories representing 40% of the model have data.',

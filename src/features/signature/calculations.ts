@@ -1,4 +1,5 @@
-import { accountIds, summarizeReport } from '../dashboard/ledger';
+import { emergencyFundAt } from '../dreams/emergency';
+import { accountList, summarizeReport } from '../dashboard/ledger';
 import type { Ledger } from '../dashboard/ledger';
 import { dateKey, dayNumber, readPlan, standardPulseWeights, validMoney } from './plan';
 import type { PulseMetric, SignaturePlan } from './plan';
@@ -47,7 +48,7 @@ export function calculateSafeSpend(ledger: Ledger, now: Date, plan = readPlan(le
   const income = plan.incomeDate >= today ? plan.incomeDate : monthlyIncome;
   const end = income || (plan.budgetEnd >= today ? plan.budgetEnd : '');
   const days = end ? Math.max(1, dayNumber(end)! - dayNumber(today)!) : null;
-  const eligible = accountIds.filter((id) => !plan.excludedAccounts.includes(id));
+  const eligible = accountList(ledger.banks).accountIds.filter((id) => !plan.excludedAccounts.includes(id));
   const balancesKnown = eligible.every((id) => Number.isSafeInteger(ledger.balances[id]));
   const liquid = balancesKnown ? eligible.reduce((total, id) => total + ledger.balances[id], 0) : null;
   const bills = plan.obligations.filter((bill) => (!bill.paidOn || bill.paidOn > today) && bill.due <= (end || today));
@@ -88,8 +89,11 @@ function periodScore(ledger: Ledger, plan: SignaturePlan, start: Date, end: Date
     const day = dayNumber(dateKey(new Date(entry.timestamp)))!;
     return Math.floor((day - dayNumber(dateKey(start))!) / 7);
   })).size;
+  const emergencyFund = emergencyFundAt(ledger.dreams ?? [], before);
   const lastReserve = plan.reserves.filter((snapshot) => snapshot.date < dateKey(end))
     .reduce<(typeof plan.reserves)[number] | undefined>((latest, item) => !latest || latest.date <= item.date ? item : latest, undefined);
+  const reserveAmount = emergencyFund?.amount ?? lastReserve?.amount;
+  const reserveTarget = emergencyFund?.target ?? plan.emergencyReserve;
   const due = plan.obligations.filter((bill) => bill.due >= dateKey(start) && bill.due < dateKey(end));
   const scores: Record<PulseMetric, number | null> = {
     savings: plan.monthlySavingsTarget > 0 && (totals.income > 0 || savingsEntries.length > 0)
@@ -100,12 +104,12 @@ function periodScore(ledger: Ledger, plan: SignaturePlan, start: Date, end: Date
     budget: plan.monthlyBudget > 0 && spendEntries
       ? Math.round(clamp(100 - 100 * Math.max(0, totals.expense / (plan.monthlyBudget * fraction) - 1))) : null,
     ratio: totals.income > 0 && spendEntries ? Math.round(clamp(100 * (1 - totals.expense / totals.income))) : null,
-    reserve: plan.emergencyReserve > 0 && lastReserve
-      ? Math.round(clamp(100 * lastReserve.amount / plan.emergencyReserve)) : null,
+    reserve: reserveTarget > 0 && reserveAmount !== undefined
+      ? Math.round(clamp(100 * reserveAmount / reserveTarget)) : null,
     obligations: due.length > 0
       ? Math.round(100 * due.filter((bill) => bill.paidOn && bill.paidOn <= bill.due).length / due.length) : null,
   };
-  return { start, scores, ...weightedScore(scores, plan.pulseWeights) };
+  return { start, scores, emergencyFund, ...weightedScore(scores, plan.pulseWeights) };
 }
 
 export function weightedScore(scores: Record<PulseMetric, number | null>, weights = standardPulseWeights, comparable?: PulseMetric[]) {

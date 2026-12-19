@@ -26,7 +26,7 @@ export function PulseDetailsScreen() {
 }
 
 function PulseContent({ ledger }: { ledger: Ledger }) {
-  const { say, number, locale } = useSignatureText();
+  const { say, number, locale, formatAmount } = useSignatureText();
   const styles = useSignatureStyles();
   const { colors } = useAppTheme();
   const { now, motion } = useSignatureTime();
@@ -72,11 +72,15 @@ function PulseContent({ ledger }: { ledger: Ledger }) {
         {metrics.map(({ id, label }, index) => (
           <View key={id} style={styles.inset}>
             <ValueRow label={say(label)} value={pulse.scores[id] === null ? say('Insufficient data') : `${number(pulse.scores[id])} / 100`} />
+            {id === 'reserve' && pulse.emergencyFund && (
+              <ValueRow label={say('Dream Goals')} value={formatAmount(pulse.emergencyFund.amount) + ' / ' + formatAmount(pulse.emergencyFund.target)} />
+            )}
             {pulse.scores[id] !== null && <ProgressBar label={say(label)} value={pulse.scores[id]} track={colors.ink}
               color={colors.primary} animate={motion} delay={index * 60} />}
           </View>
         ))}
-        {(suggestions.length ? suggestions.map(({ suggestion }) => suggestion).slice(0, 3) : [fallback]).map((key) =>
+        {(suggestions.length ? suggestions.map(({ id, suggestion }) =>
+          id === 'reserve' && pulse.emergencyFund ? 'Add savings to your emergency fund in Dream Goals' as const : suggestion).slice(0, 3) : [fallback]).map((key) =>
           <Text key={key} style={styles.body}>• {say(key)}</Text>)}
       </Panel>
       <Panel title={say('How your score is calculated')}>
@@ -84,11 +88,11 @@ function PulseContent({ ledger }: { ledger: Ledger }) {
         {metrics.map(({ id, label, formula }) => (
           <View key={id} style={styles.inset}>
             <ValueRow label={say(label)} value={`${number(plan.pulseWeights[id])}%`} />
-            <Text style={styles.muted}>{say(formula)}</Text>
+            <Text style={styles.muted}>{say(id === 'reserve' && pulse.emergencyFund ? 'Emergency fund synced from Dream Goals' : formula)}</Text>
           </View>
         ))}
       </Panel>
-      {editing ? <PlanPreferences mode="pulse" plan={plan} busy={busy} onSave={async (next) => {
+      {editing ? <PlanPreferences mode="pulse" linkedFund={!!pulse.emergencyFund} plan={plan} busy={busy} onSave={async (next) => {
         const ok = await save(next);
         if (ok) setEditing(false);
         return ok;

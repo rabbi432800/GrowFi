@@ -13,6 +13,9 @@ expo-env.d.ts
 .kotlin/
 *.orig.*
 *.jks
+*.keystore
+credentials.json
+/credentials/
 *.p8
 *.p12
 *.key
@@ -32,6 +35,11 @@ yarn-error.*
 
 # local env files
 .env*.local
+.env
+.env.*
+!.env.example
+
+
 
 # typescript
 *.tsbuildinfo
@@ -39,3 +47,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Device-specific development deposits (never include in builds)
+/src/features/investments/localDeposits.private.ts

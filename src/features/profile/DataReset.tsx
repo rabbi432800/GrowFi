@@ -1,3 +1,4 @@
+import { settingsRow } from '../theme/spacing';
 import { Feather } from '@react-native-vector-icons/feather';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -114,15 +115,15 @@ export function DataReset({ canResetAll, onResetAll }: { canResetAll: boolean; o
 const useStyles = createThemedStyles((colors) => StyleSheet.create({
   title: { ...typography.sectionTitle, color: colors.ink, marginTop: 6 },
   panel: { backgroundColor: colors.surface, borderBottomColor: colors.cardDivider, borderBottomWidth: 1, borderRadius: surfaceRadius },
-  row: { flexDirection: 'row', minHeight: 56, alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 8 },
+  row: { ...settingsRow },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.cardDivider },
-  label: { color: colors.error, fontSize: 15, fontWeight: '700', flex: 1 },
-  warning: { color: colors.ink, fontSize: 15, lineHeight: 22 },
+  label: { color: colors.error, ...typography.label, flex: 1 },
+  warning: { color: colors.ink, ...typography.body },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 16 },
   cancel: { flexGrow: 1, minHeight: 48, paddingHorizontal: 12, borderRadius: surfaceRadius, backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
-  cancelLabel: { color: colors.ink, fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  cancelLabel: { color: colors.ink, ...typography.button },
   confirm: { flexGrow: 1, minHeight: 48, paddingHorizontal: 12, borderRadius: surfaceRadius, backgroundColor: colors.error, alignItems: 'center', justifyContent: 'center' },
-  confirmLabel: { color: colors.background, fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  confirmLabel: { color: colors.background, ...typography.button },
   pressed: { opacity: 0.65 },
   notice: { color: colors.success, fontSize: 14, fontWeight: '600' },
   error: { color: colors.error, marginTop: 8 },

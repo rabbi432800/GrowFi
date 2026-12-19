@@ -1,3 +1,4 @@
+import { spacing } from '../theme/spacing';
 import { Feather } from '@react-native-vector-icons/feather';
 import { openURL } from 'expo-linking';
 import { useState } from 'react';
@@ -92,16 +93,18 @@ export function CreatorSection() {
             </View>
           </View>
         )}
-        <View style={styles.group}>
-          <Text accessibilityRole="header" style={styles.heading}>{t('Feedback & Support')}</Text>
-          {publishedSupportLinks.length > 0 ? publishedSupportLinks.map(({ label, icon, href }) => (
-            <TouchableOpacity key={label} accessibilityRole="link" onPress={() => followLink(href)} style={styles.supportLink}>
-              <Feather name={icon} size={18} color={colors.primary} accessible={false} />
-              <Text style={[styles.linkLabel, styles.supportLabel]}>{t(label)}</Text>
-              <Feather name="arrow-up-right" size={16} color={colors.ink} accessible={false} />
-            </TouchableOpacity>
-          )) : <Text style={styles.body}>{t('Developer contact, bug reports, and feature suggestions will be available when support channels open.')}</Text>}
-        </View>
+        {publishedSupportLinks.length > 0 && (
+          <View style={styles.group}>
+            <Text accessibilityRole="header" style={styles.heading}>{t('Feedback & Support')}</Text>
+            {publishedSupportLinks.map(({ label, icon, href }) => (
+              <TouchableOpacity key={label} accessibilityRole="link" onPress={() => followLink(href)} style={styles.supportLink}>
+                <Feather name={icon} size={18} color={colors.primary} accessible={false} />
+                <Text style={[styles.linkLabel, styles.supportLabel]}>{t(label)}</Text>
+                <Feather name="arrow-up-right" size={16} color={colors.ink} accessible={false} />
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
         {linkFailed && <Text accessibilityRole="alert" style={styles.error}>{t('Could not open this link.')}</Text>}
       </View>
     </View>
@@ -112,7 +115,7 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
   section: { gap: 12 },
   heading: { ...typography.sectionTitle, color: colors.ink },
   hero: {
-    backgroundColor: colors.primary, borderRadius: 22, padding: 20, gap: 18,
+    backgroundColor: colors.primary, borderRadius: 22, padding: spacing.page, gap: 18,
     boxShadow: `0px 5px 18px ${colors.navigationShadow}`,
   },
   identity: { alignItems: 'center', gap: 5 },
@@ -130,14 +133,14 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
   },
   fact: { flexBasis: 120, flexGrow: 1, gap: 2 },
   fullWidth: { flexBasis: '100%' },
-  factLabel: { color: colors.onPrimary, fontSize: 13 },
-  factValue: { color: colors.onPrimary, fontSize: 15, fontWeight: '700' },
+  factLabel: { color: colors.onPrimary, ...typography.caption },
+  factValue: { color: colors.onPrimary, ...typography.label },
   panel: {
     backgroundColor: colors.surface, borderRadius: 22, borderWidth: 1, borderColor: colors.cardDivider,
-    boxShadow: `0px 4px 16px ${colors.navigationShadow}`, padding: 20, gap: 8,
+    boxShadow: `0px 4px 16px ${colors.navigationShadow}`, padding: spacing.page, gap: 8,
   },
   group: { marginTop: 8, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.cardDivider, gap: 8 },
-  body: { fontSize: 15, lineHeight: 22, color: colors.muted },
+  body: { ...typography.body, color: colors.muted },
   links: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
     flexDirection: 'row', alignItems: 'center', maxWidth: '100%', gap: 8, minHeight: 44,
@@ -146,5 +149,5 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
   linkLabel: { ...typography.cardTitle, color: colors.ink, flexShrink: 1 },
   supportLink: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   supportLabel: { flex: 1 },
-  error: { fontSize: 14, color: colors.error },
+  error: { ...typography.supporting, color: colors.error },
 }));

@@ -1,16 +1,23 @@
+import { pageContent, pageFrame, spacing } from '../theme/spacing';
+import { Locked } from '../security/Locked';
 import { Feather } from '@react-native-vector-icons/feather';
-import { Link, useFocusEffect } from 'expo-router';
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Link, router, useFocusEffect } from 'expo-router';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef, RefObject } from 'react';
 import {
-  Animated, AppState, Image, Pressable, ScrollView, StyleSheet, Text,
+  Animated, AppState, FlatList, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text,
   TextInput, useWindowDimensions, View,
 } from 'react-native';
 import type { ImageSourcePropType, LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { pocketMoneyId, readBudget, summarizeBudget } from '../budget/budget';
+import { DreamDashboard } from '../dreams/Cards';
+import { InvestmentCard } from '../investments/InvestmentCard';
+import { expenseBudget } from '../budget/expenseCategories';
+import { pocketMoneyId, summarizeBudget } from '../budget/budget';
 import { useLanguage } from '../i18n/LanguageProvider';
+import { PageHeader } from '../navigation/PageHeader';
 import { BottomNavigationInset } from '../navigation/BottomNavigationInset';
 import { SignatureCards } from '../signature/SignatureCards';
 import { readPlan } from '../signature/plan';
@@ -20,33 +27,35 @@ import { surfaceRadius } from '../theme/palettes';
 import { BottomSheet } from '../ui/BottomSheet';
 import { GrowFiIcon } from '../ui/GrowFiIcon';
 import { WealthOrbitLoader } from '../ui/WealthOrbitLoader';
+import { LedgerState } from './LedgerState';
 import { BalanceText } from './BalanceText';
+import { ActivityDateFilter, activityDateLabel, type ActivityDates } from './ActivityDateFilter';
+import { EntryFields, entryDetails } from './EntryFields';
+import { ReportExport } from './ReportExport';
+import { ReportMenu } from './ReportMenu';
+import { ReportOverview } from './ReportOverview';
+import { OpenProtectedChart, ProtectedSummary } from './ProtectedChart';
+import { financialReport, reportEntries, windows, type Period } from './reportData';
 import { DashboardCover } from './DashboardCover';
 import { DashboardOverview } from './DashboardOverview';
 import { DashboardPullGesture, dashboardCoverHeight, dashboardTopGap, useDashboardPull } from './DashboardPull';
 import {
-  accountIds, accounts, adjustmentReasons, normalizeDigits, parseAmount, recordAdjustment, recordEntry,
-  recordTransfer, summarize, summarizeProtectedMoney, summarizeReport, updateAdjustmentReason,
+  adjustmentReasons, defaultBankType, isBank, normalizeDigits, parseAmount, recordEntry,
+  recordTransfer, summarize, updateAdjustmentReason,
 } from './ledger';
+import { useAccounts } from './useAccounts';
 import type { Account, Adjustment, AdjustmentReason, EntryKind, Ledger } from './ledger';
 import { useLedger } from './LedgerProvider';
 import { SpendingBreakdown } from './SpendingBreakdown';
 
 const pageTitles = {
   dashboard: 'Dashboard',
-  protected: 'Protected Money',
-  cash: 'Cash & Bank',
+  protected: 'Protected Money Log',
+  cash: 'Accounts',
   reports: 'Reports',
   activity: 'Activity',
 } as const;
 const entryKinds = ['protected', 'savings', 'income', 'expense'] as const;
-const entryDetails = {
-  income: { title: 'Income', icon: 'arrow-down-left', placeholder: 'e.g. Salary' },
-  expense: { title: 'Expense', icon: 'arrow-up-right', placeholder: 'e.g. Lunch' },
-  savings: { title: 'Savings', icon: 'target', placeholder: 'e.g. Emergency fund' },
-  protected: { title: 'Protected', icon: 'shield', placeholder: 'e.g. Skipped takeaway' },
-} as const;
-
 const adjustmentLabels = {
   unmatched: 'Unmatched',
   lost: 'Lost Money',
@@ -57,22 +66,25 @@ const adjustmentLabels = {
 type Editor =
   | { mode: 'balance' }
   | { mode: 'transfer' }
-  | { mode: 'check' }
   | { mode: 'entry'; kind: EntryKind }
   | { mode: 'classify'; adjustment: Adjustment };
 
 type ActivityEntry = Ledger['entries'][number];
-type Detail = { screen: 'protected' } | { screen: 'activity'; entry: ActivityEntry } | { screen: 'filters' };
+type Detail = { screen: 'activity'; entry: ActivityEntry } | { screen: 'filters' };
+const pageSizes = [10, 25, 50, 100, 'all'] as const;
+type PageSize = typeof pageSizes[number];
 const activityFilters = [
-  { kind: 'all', label: 'All types' },
-  ...entryKinds.map((kind) => ({ kind, label: entryDetails[kind].title })),
-  { kind: 'transfer', label: 'Transfer' },
-  { kind: 'adjustment', label: 'Adjustment' },
+  { kind: 'all', label: 'All types', icon: 'grid' },
+  ...entryKinds.map((kind) => ({ kind, label: entryDetails[kind].title, icon: entryDetails[kind].icon })),
+  { kind: 'investment', label: 'Investment', icon: 'trending-up' },
+  { kind: 'transfer', label: 'Transfer', icon: 'repeat' },
+  { kind: 'adjustment', label: 'Adjustment', icon: 'sliders' },
 ] as const;
 type ActivityFilter = (typeof activityFilters)[number]['kind'];
-const detailTitles = { protected: 'Protected Money Log', activity: 'Entry details', filters: 'Filter activity' } as const;
+const detailTitles = { activity: 'Entry details', filters: 'Filter activity' } as const;
 
 function activityDetails(entry: ActivityEntry) {
+  if (entry.kind === 'investment') return { title: 'Investment', icon: 'trending-up' } as const;
   if (entry.kind === 'transfer') return { title: 'Transfer', icon: 'repeat' } as const;
   if (entry.kind === 'adjustment') return { title: adjustmentLabels[entry.reason], icon: 'sliders' } as const;
   if (entry.kind === 'savings' && entry.amount < 0) return { title: 'Savings withdrawal', icon: 'arrow-up-right' } as const;
@@ -82,7 +94,6 @@ function activityDetails(entry: ActivityEntry) {
 const editorTitles = {
   balance: 'Set account balance',
   transfer: 'Transfer money',
-  check: 'Balance Check',
   entry: 'Add entry',
   classify: 'Update reason',
 } as const;
@@ -93,37 +104,67 @@ function parseBalance(input: string) {
   const value = parseAmount(negative ? trimmed.slice(1) : trimmed);
   return value === null ? null : negative ? -value : value;
 }
-type ReportPeriod = 'Monthly' | 'Yearly';
-type CashBalance = Account | 'total';
+
 
 type FinanceScreenProps =
   | { page: keyof typeof pageTitles; onCloseAction?: never; blurTarget?: never }
-  | { page: 'entry' | 'set-balance'; onCloseAction: () => void; blurTarget?: RefObject<ComponentRef<typeof View> | null>; initialEntryKind?: EntryKind };
+  | { page: 'entry' | 'set-balance'; onCloseAction: () => void; blurTarget?: RefObject<ComponentRef<typeof View> | null>; initialEntryKind?: EntryKind; initialCashAccount?: 'wallet' | 'stored' };
+
+type CashBalance = Account | 'total';
+const quickGap = 4;
 
 export function FinanceScreen(props: FinanceScreenProps) {
+  const { accounts, accountIds } = useAccounts();
   const { page, onCloseAction, blurTarget } = props;
   const styles = useStyles();
   const navigationInset = useContext(BottomNavigationInset);
-  const { width } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const { left, right } = useSafeAreaInsets();
-  const coverWidth = Math.max(1, Math.min(width - left - right, 560));
+  const coverWidth = Math.max(1, Math.min(width - left - right, pageFrame.maxWidth));
+  const singleColumn = coverWidth < 340 * Math.max(1, fontScale);
+  const scrollHeader = height < 540 * Math.max(1, fontScale);
   const { mode, colors } = useAppTheme();
-  const { t, locale, errorMessage, dateLabel, fullDateLabel, formatAmount, translateLabel, amountPlaceholder } = useLanguage();
+  const { t, language, locale, errorMessage, dateLabel, fullDateLabel, formatAmount, translateLabel, amountPlaceholder } = useLanguage();
   const { ledger, loadError, balanceVisible, showAccountBalances, retry, refreshLedger, toggleBalance, saveLedger } = useLedger();
   const [cashVisibility, setCashVisibility] = useState<Partial<Record<CashBalance, boolean>>>({});
+  const openChart = useContext(OpenProtectedChart);
+  const protectedLog = page === 'protected';
+  const protectedEntries = useMemo(() => protectedLog ? ledger?.entries.filter(e => e.kind === 'protected') ?? [] : [], [protectedLog, ledger?.entries]);
+  const isLog = page === 'activity' || protectedLog;
+  // Preserve user names, references and notes even when they contain separators.
+  const eventLabels = useMemo(() => {
+    const labels = new Map<string, { suffix: string; action: string }>();
+    if (isLog) {
+      for (const plan of ledger?.investments ?? []) {
+        for (const event of plan.events) {
+          const suffix = [event.action, event.ref, event.note].filter(Boolean).join(' · ');
+          labels.set(event.id, { suffix, action: event.action });
+        }
+      }
+    }
+    return labels;
+  }, [isLog, ledger?.investments]);
   const standalone = page === 'entry' || page === 'set-balance';
   const [now, setNow] = useState(() => new Date());
   const [editor, setEditor] = useState<Editor | null>(
     page === 'entry' ? { mode: 'entry', kind: props.initialEntryKind ?? 'expense' } : page === 'set-balance' ? { mode: 'balance' } : null,
   );
   const [detail, setDetail] = useState<Detail | null>(null);
+  const [activityScrolled, setActivityScrolled] = useState(false);
+  const [quickRowWidth, setQuickRowWidth] = useState(0);
+  const quickItemSize = { ...styles.quickAction, width: Math.max(54 * Math.max(1, fontScale), (quickRowWidth - 4 * quickGap) / 5) };
+  const activityScroll = useRef<FlatList<ActivityEntry>>(null);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
+  const [pageIndex, setPageIndex] = useState(0);
   const [search, setSearch] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [activityDate, setActivityDate] = useState<ActivityDates | null>(null);
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>('all');
-  const [amount, setAmount] = useState(() => page === 'set-balance' && balanceVisible && ledger ? String(ledger.balances.wallet / 100) : '');
+  const initialAccount = page === 'set-balance' ? props.initialCashAccount ?? 'wallet' : 'wallet';
+  const [amount, setAmount] = useState(() => page === 'set-balance' && balanceVisible && ledger ? String(ledger.balances[initialAccount] / 100) : '');
   const [note, setNote] = useState('');
   const [budgetCategoryId, setBudgetCategoryId] = useState<string | null>(null);
-  const [account, setAccount] = useState<Account>('wallet');
+  const [account, setAccount] = useState<Account>(initialAccount);
   const [destination, setDestination] = useState<Account>('wallet');
   const [fee, setFee] = useState('');
   const [reason, setReason] = useState<AdjustmentReason>('unmatched');
@@ -214,6 +255,11 @@ export function FinanceScreen(props: FinanceScreenProps) {
     else setEditor(null);
   }
 
+  const loggingExpense = editor?.mode === 'entry' && editor.kind === 'expense';
+  const needsBudget = page === 'dashboard' || page === 'activity' || loggingExpense;
+  const budget = useMemo(() => needsBudget ? expenseBudget(ledger?.budget, language) : null,
+    [needsBudget, ledger?.budget, language]);
+
   async function save() {
     if (!ledger || !editor || saveInProgress.current) return;
 
@@ -221,12 +267,10 @@ export function FinanceScreen(props: FinanceScreenProps) {
     try {
       if (editor.mode === 'classify') {
         nextLedger = updateAdjustmentReason(ledger, editor.adjustment, reason);
-      } else if (editor.mode === 'balance' || editor.mode === 'check') {
+      } else if (editor.mode === 'balance') {
         const value = parseBalance(amount);
         if (value === null) throw new Error('Enter a valid balance.');
-        nextLedger = editor.mode === 'check'
-          ? recordAdjustment(ledger, account, value, reason, note.trim(), Date.now())
-          : { ...ledger, balances: { ...ledger.balances, [account]: value } };
+        nextLedger = { ...ledger, balances: { ...ledger.balances, [account]: value } };
       } else {
         const value = parseAmount(amount);
         if (!value) throw new Error('Enter an amount greater than zero.');
@@ -238,7 +282,10 @@ export function FinanceScreen(props: FinanceScreenProps) {
         } else {
           nextLedger = recordEntry(ledger, {
             ...activity, kind: editor.kind, account: editor.kind === 'protected' ? undefined : account,
-            ...(editor.kind === 'expense' ? { budgetCategoryId } : {}),
+            ...(editor.kind === 'expense' ? {
+              budgetCategoryId,
+              categoryName: budget?.categories.find(({ id }) => id === budgetCategoryId)?.name,
+            } : {}),
           });
         }
       }
@@ -252,6 +299,7 @@ export function FinanceScreen(props: FinanceScreenProps) {
     setFormError('');
     try {
       await saveLedger(nextLedger, ledger);
+      if (isLog && editor.mode === 'entry') changePage(0);
       setNow(new Date());
       finishEditor();
     } catch {
@@ -262,7 +310,13 @@ export function FinanceScreen(props: FinanceScreenProps) {
     }
   }
 
-  const balance = ledger ? accountIds.reduce((total, id) => total + ledger.balances[id], 0) : null;
+  const dashboard = useMemo(() => {
+    if (page !== 'dashboard' || !ledger || !budget) return null;
+    const limit = ledger.budget === undefined || budget.useLegacyLimit ? readPlan(ledger.signature).monthlyBudget : 0;
+    return { totals: summarize(ledger.entries, now), budget: summarizeBudget(ledger.entries, budget, now, limit) };
+  }, [page, ledger, budget, now]);
+
+  const balance = ledger?.balances.wallet ?? null;
   const dashboardHeader = page === 'dashboard' && (
     <View style={styles.dashboardHeader}>
       <DashboardCover date={now} balance={balance} balanceVisible={balanceVisible}
@@ -276,37 +330,79 @@ export function FinanceScreen(props: FinanceScreenProps) {
     return (
       <SafeAreaView style={styles.screen} edges={['left', 'right']}>
         {dashboardHeader}
+        {page !== 'dashboard' && (
+          <View style={styles.loadingHeading}><PageHeader title={t(pageTitles[page])} /></View>
+        )}
         <View style={[styles.loading, { paddingBottom: 20 + navigationInset }]}>
-          {loadError ? (
-            <>
-              <Text style={styles.sectionTitle}>{t('Could not load your records.')}</Text>
-              <Pressable accessibilityRole="button" style={styles.primaryButton} onPress={retry}>
-                <Text style={styles.primaryText}>{t('Try again')}</Text>
-              </Pressable>
-            </>
-          ) : <WealthOrbitLoader text={t('Loading GrowFi…')} />}
+          {<LedgerState failed={loadError} retry={retry} />}
         </View>
       </SafeAreaView>
     );
   }
 
-  const actual = editor?.mode === 'check' ? parseBalance(amount) : null;
-  const difference = editor?.mode === 'classify'
-    ? editor.adjustment.amount
-    : actual === null ? null : actual - ledger.balances[account];
-  const saveDisabled = saving || (editor?.mode === 'check' && (difference === null || difference === 0));
   const loggingProtected = editor?.mode === 'entry' && editor.kind === 'protected';
-  const loggingExpense = editor?.mode === 'entry' && editor.kind === 'expense';
-  const budget = page === 'dashboard' || loggingExpense ? readBudget(ledger.budget) : null;
   const sheetTitle = editor ? t(loggingProtected ? 'Log Protected Money' : editorTitles[editor.mode])
     : detail ? t(detailTitles[detail.screen]) : '';
+
+  const searchTerm = normalizeDigits(search).trim().toLocaleLowerCase(locale);
+  const hasFilter = activityFilter !== 'all' || activityDate !== null;
+  const isFiltered = hasFilter || searchTerm.length > 0;
+  const dateStart = activityDate?.from.getTime();
+  const dateEnd = activityDate && new Date(activityDate.to.getFullYear(), activityDate.to.getMonth(), activityDate.to.getDate() + 1).getTime();
+  const activeFilterLabel = activityFilters.find(({ kind }) => kind === activityFilter)?.label ?? 'All types';
+  const categoryNames = new Map(page === 'activity' && budget
+    ? budget.categories.map(({ id, name }) => [id, name] as const) : []);
+  categoryNames.set(pocketMoneyId, t('Pocket Money'));
+  function expenseCategory(entry: Ledger['entries'][number]) {
+    return entry.kind === 'expense' && entry.budgetCategoryId
+      ? categoryNames.get(entry.budgetCategoryId) ?? entry.categoryName : undefined;
+  }
+  function activityNote(entry: ActivityEntry) {
+    const label = entry.eventId && eventLabels.get(entry.eventId);
+    return label && entry.note.endsWith(label.suffix)
+      ? entry.note.slice(0, -label.suffix.length) + translateLabel(label.action) + label.suffix.slice(label.action.length) : entry.note;
+  }
+  const logEntries = protectedLog ? protectedEntries : ledger.entries;
+  const matches = !isLog ? [] : !searchTerm && !activityDate ? logEntries : logEntries.filter((entry) => {
+    if (dateStart !== undefined && dateEnd !== null && (entry.timestamp < dateStart || entry.timestamp >= dateEnd)) return false;
+    if (!searchTerm) return true;
+
+    const names = entry.kind === 'transfer' ? [entry.from, entry.to] : entry.account ? [entry.account] : [];
+    const searchable = [activityNote(entry), entry.note, expenseCategory(entry) ?? '', t(activityDetails(entry).title), formatAmount(entry.amount), String(entry.amount / 100), fullDateLabel.format(entry.timestamp)];
+    for (const id of names) searchable.push(translateLabel(accounts[id].name), translateLabel(accounts[id].short));
+    return normalizeDigits(searchable.join(' ')).toLocaleLowerCase(locale).includes(searchTerm);
+  });
+  const entries = activityFilter === 'all' ? matches : matches.filter(entry => entry.kind === activityFilter);
+  const pageCount = pageSize === 'all' ? 1 : Math.max(1, Math.ceil(entries.length / pageSize));
+  const currentPage = Math.min(pageIndex, pageCount - 1);
+  const first = pageSize === 'all' ? 0 : currentPage * pageSize;
+  const visibleEntries = pageSize === 'all' ? entries : entries.slice(first, first + pageSize);
+
+  function changePage(index: number) {
+    setPageIndex(index);
+    activityScroll.current?.scrollToOffset({ offset: 0, animated: false });
+  }
+
+  function changeSearch(value: string) {
+    setSearch(value);
+    changePage(0);
+  }
+
+  const filtering = detail?.screen === 'filters';
+  const counts = new Map<ActivityFilter, number>();
+  if (filtering && !protectedLog) {
+    counts.set('all', matches.length);
+    for (const { kind } of matches) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
 
   const sheet = (
     <BottomSheet
       visible={editor !== null || detail !== null}
       blurTarget={blurTarget}
-      centered={editor?.mode === 'entry'}
+      compact={editor?.mode === 'entry' || filtering}
+      centered={editor?.mode === 'entry' || filtering}
       title={sheetTitle}
+      breadcrumb={page === 'set-balance' && props.initialCashAccount ? ['Settings', 'Setup', 'Cash accounts'] : undefined}
       busy={saving}
       onClose={closeSheet}
       contentKey={editor?.mode ?? detail?.screen}
@@ -314,30 +410,21 @@ export function FinanceScreen(props: FinanceScreenProps) {
       {editor ? (
         <>
           {editor.mode === 'entry' && (
-            <View style={styles.kindGroup}>
-              {entryKinds.map((kind) => (
-                <Pressable
-                  key={kind}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: editor.kind === kind }}
-                  disabled={saving}
-                  onPress={() => { setEditor({ mode: 'entry', kind }); setFormError(''); }}
-                  style={[styles.kindButton, editor.kind === kind && styles.kindSelected]}
-                >
-                  <Text style={[styles.kindText, editor.kind === kind && styles.kindTextSelected]}>{t(entryDetails[kind].title)}</Text>
-                </Pressable>
-              ))}
-            </View>
+            <EntryFields kind={editor.kind} saving={saving}
+              onKind={protectedLog ? undefined : kind => { setEditor({ mode: 'entry', kind }); setFormError(''); }}
+              amount={amount} onAmount={value => { setAmount(value); setFormError(''); }}
+              account={account} onAccount={id => { setAccount(id); setFormError(''); }}
+              categories={budget?.categories} category={budgetCategoryId} onCategory={setBudgetCategoryId}
+              note={note} onNote={setNote} />
           )}
-          {editor.mode !== 'classify' && !loggingProtected && (
+          {editor.mode !== 'classify' && editor.mode !== 'entry' && (
             <AccountPicker
-              label={t(editor.mode === 'entry' && editor.kind === 'income' ? 'Into account'
-                : editor.mode === 'transfer' || editor.mode === 'entry' ? 'From account' : 'Account')}
+              label={t(editor.mode === 'transfer' ? 'From account' : 'Account')}
               value={account}
+              cashOnly={editor.mode === 'balance'}
               disabled={saving}
               onChange={(id) => {
                 setAccount(id);
-                if (editor.mode === 'check') setReason('unmatched');
                 if (editor.mode === 'balance') setAmount(editorBalanceVisible(id) ? String(ledger.balances[id] / 100) : '');
                 setFormError('');
               }}
@@ -351,28 +438,19 @@ export function FinanceScreen(props: FinanceScreenProps) {
               onChange={(id) => { setDestination(id); setFormError(''); }}
             />
           )}
-          {editor.mode === 'check' && (
-            <Text style={styles.meta}>{t('Recorded balance {amount}', { amount: formatAmount(ledger.balances[account]) })}</Text>
-          )}
-          {editor.mode !== 'classify' && (
+          {editor.mode !== 'classify' && editor.mode !== 'entry' && (
             <>
               <Text style={styles.fieldLabel}>
-                {t(editor.mode === 'transfer' ? 'Amount received (৳)' : editor.mode === 'check' ? 'Actual balance (৳)' : 'Amount (৳)')}
+                {t(editor.mode === 'transfer' ? 'Amount received (৳)' : 'Amount (৳)')}
               </Text>
               <TextInput
                 keyboardAppearance={mode}
-                accessibilityLabel={t(editor.mode === 'check' ? 'Actual balance in taka' : 'Amount in taka')}
-                keyboardType={editor.mode === 'balance' || editor.mode === 'check' ? 'numbers-and-punctuation' : 'decimal-pad'}
+                accessibilityLabel={t('Amount in taka')}
+                keyboardType={editor.mode === 'balance' ? 'numbers-and-punctuation' : 'decimal-pad'}
                 value={amount}
                 onChangeText={(value) => {
                   setAmount(value);
                   setFormError('');
-                  if (editor.mode === 'check') {
-                    const parsed = parseBalance(value);
-                    if (parsed === null || !adjustmentReasons(parsed - ledger.balances[account]).includes(reason)) {
-                      setReason('unmatched');
-                    }
-                  }
                 }}
                 editable={!saving}
                 maxLength={14}
@@ -383,29 +461,23 @@ export function FinanceScreen(props: FinanceScreenProps) {
             </>
           )}
           {editor.mode === 'classify' && (
-            <Text style={styles.meta}>{translateLabel(accounts[editor.adjustment.account].name)} · {dateLabel.format(editor.adjustment.timestamp)}</Text>
-          )}
-          {difference !== null && (
             <View style={styles.adjustmentSummary}>
-              <Metric label={t('Difference')} value={difference} />
-              {difference === 0 ? (
-                <Text style={styles.meta}>{t('The balances match.')}</Text>
-              ) : (
-                <View style={styles.kindGroup}>
-                  {adjustmentReasons(difference).map((choice) => (
-                    <Pressable
-                      key={choice}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: reason === choice }}
-                      style={[styles.kindButton, reason === choice && styles.kindSelected]}
-                      disabled={saving}
-                      onPress={() => { setReason(choice); setFormError(''); }}
-                    >
-                      <Text style={[styles.kindText, reason === choice && styles.kindTextSelected]}>{t(adjustmentLabels[choice])}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-              )}
+              <Text style={styles.meta}>{translateLabel(accounts[editor.adjustment.account].name)} · {dateLabel.format(editor.adjustment.timestamp)}</Text>
+              <Metric label={t('Difference')} value={editor.adjustment.amount} />
+              <View style={styles.kindGroup}>
+                {adjustmentReasons(editor.adjustment.amount).map((choice) => (
+                  <Pressable
+                    key={choice}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: reason === choice }}
+                    style={[styles.kindButton, reason === choice && styles.kindSelected]}
+                    disabled={saving}
+                    onPress={() => { setReason(choice); setFormError(''); }}
+                  >
+                    <Text style={[styles.kindText, reason === choice && styles.kindTextSelected]}>{t(adjustmentLabels[choice])}</Text>
+                  </Pressable>
+                ))}
+              </View>
             </View>
           )}
           {editor.mode === 'transfer' && (
@@ -424,85 +496,76 @@ export function FinanceScreen(props: FinanceScreenProps) {
                 value={fee}
               />
               <Text style={styles.meta}>{t('The fee is charged to the sending account.')}</Text>
-            </>
-          )}
-          {loggingExpense && budget && (
-            <View>
-              <Text style={styles.fieldLabel}>{t('Budget category')}</Text>
-              <View style={styles.kindGroup}>
-                {[
-                  { id: null, name: t('Uncategorized') },
-                  { id: pocketMoneyId, name: t('Pocket Money') },
-                  ...budget.categories,
-                ].map(({ id, name }) => (
-                  <Pressable
-                    key={id ?? 'uncategorized'}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: budgetCategoryId === id }}
-                    disabled={saving}
-                    onPress={() => setBudgetCategoryId(id)}
-                    style={[styles.kindButton, budgetCategoryId === id && styles.kindSelected]}
-                  >
-                    <Text style={[styles.kindText, budgetCategoryId === id && styles.kindTextSelected]}>{name}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          )}
-          {editor.mode !== 'balance' && editor.mode !== 'classify' && (
-            <>
-              <Text style={styles.fieldLabel}>{t(loggingProtected ? 'Purpose (optional)' : 'Note (optional)')}</Text>
+              <Text style={styles.fieldLabel}>{t('Note (optional)')}</Text>
               <TextInput
                 keyboardAppearance={mode}
-                accessibilityLabel={t(loggingProtected ? 'Optional purpose' : 'Optional note')}
+                accessibilityLabel={t('Optional note')}
                 value={note}
                 onChangeText={setNote}
                 maxLength={100}
                 editable={!saving}
-                placeholder={t(editor.mode === 'transfer' ? 'e.g. Wallet refill' : editor.mode === 'entry' ? entryDetails[editor.kind].placeholder : 'e.g. Counted cash at home')}
+                placeholder={t('e.g. Wallet refill')}
                 placeholderTextColor={colors.muted}
                 style={styles.input}
               />
             </>
           )}
-          {editor.mode === 'balance' && (
+          {editor.mode === 'balance' && page !== 'cash' && (
             <Pressable
               accessibilityRole="button"
               disabled={saving}
-              onPress={() => openEditor({ mode: 'check' }, account)}
+              accessibilityLabel={t('Accounts')}
+              onPress={() => {
+                finishEditor();
+                router.push('/cash-bank');
+              }}
               style={styles.secondaryButton}
             >
-              <Text style={styles.closeText}>{t('Balance Check')}</Text>
+              <Text style={styles.closeText}>{t('Accounts')}</Text>
             </Pressable>
           )}
           {formError !== '' && <Text accessibilityRole="alert" style={styles.error}>{formError}</Text>}
           <Pressable
             accessibilityRole="button"
-            disabled={saveDisabled}
+            disabled={saving}
             onPress={save}
-            style={[styles.primaryButton, styles.saveButton, saveDisabled && styles.pressed]}
+            style={({ pressed }) => [styles.primaryButton, styles.saveButton, editor.mode === 'entry' && styles.entrySave,
+              (saving || pressed) && styles.pressed]}
           >
-            <Text style={styles.primaryText}>{t(saving ? 'Saving…' : editor.mode === 'check' ? 'Save adjustment' : 'Save')}</Text>
+            {editor.mode === 'entry' && !saving && <Feather name="check" size={18} color={colors.onPrimary} accessible={false} />}
+            <Text style={styles.primaryText}>{t(saving ? 'Saving…' : 'Save')}</Text>
           </Pressable>
         </>
-      ) : detail?.screen === 'protected' ? (
-        <ProtectedMoneyReport entries={ledger.entries} now={now} onAdd={() => openEditor({ mode: 'entry', kind: 'protected' })} />
       ) : detail?.screen === 'activity' ? (
-        <EntryDetails entry={detail.entry} />
-      ) : detail?.screen === 'filters' ? (
+        <EntryDetails entry={detail.entry} note={activityNote(detail.entry)} />
+      ) : filtering ? (
         <View style={styles.filterOptions}>
-          {activityFilters.map(({ kind, label }) => (
-            <Pressable
-              key={kind}
-              accessibilityRole="button"
-              accessibilityState={{ selected: kind === activityFilter }}
-              onPress={() => { setActivityFilter(kind); setDetail(null); }}
-              style={styles.filterOption}
-            >
-              <Text style={styles.activityName}>{t(label)}</Text>
-              {kind === activityFilter && <Feather name="check" size={19} color={colors.primary} accessible={false} />}
-            </Pressable>
-          ))}
+          <ActivityDateFilter value={activityDate} now={now}
+            onSelect={date => { setActivityDate(date); changePage(0); setDetail(null); }}>
+            {!protectedLog && activityFilters.map(({ kind, label, icon }) => {
+              const selected = kind === activityFilter;
+              const count = (counts.get(kind) ?? 0).toLocaleString(locale);
+              return (
+                <Pressable
+                  key={kind}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(label) + ', ' + count}
+                  accessibilityState={{ selected }}
+                  onPress={() => { setActivityFilter(kind); changePage(0); setDetail(null); }}
+                  style={({ pressed }) => [styles.filterOption, selected && styles.filterSelected, pressed && styles.pressed]}
+                >
+                  <View style={[styles.filterIcon, selected && styles.filterIconSelected]}>
+                    <Feather name={icon} size={16} color={selected ? colors.onPrimary : colors.ink} accessible={false} />
+                  </View>
+                  <Text style={styles.filterLabel}>{t(label)}</Text>
+                  <Text style={styles.filterCount}>{count}</Text>
+                  <View style={[styles.filterRadio, selected && styles.filterRadioSelected]}>
+                    {selected && <Feather name="check" size={13} color={colors.onPrimary} accessible={false} />}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </ActivityDateFilter>
         </View>
       ) : null}
     </BottomSheet>
@@ -510,22 +573,162 @@ export function FinanceScreen(props: FinanceScreenProps) {
 
   if (standalone) return sheet;
 
-  const totals = summarize(ledger.entries, now);
-  const searchTerm = normalizeDigits(search).trim().toLocaleLowerCase(locale);
-  const isFiltered = activityFilter !== 'all' || searchTerm.length > 0;
-  const activeFilterLabel = activityFilters.find(({ kind }) => kind === activityFilter)?.label ?? 'All types';
-  const entries = page === 'activity' ? ledger.entries.filter((entry) => {
-    if (activityFilter !== 'all' && activityFilter !== entry.kind) return false;
-    if (!searchTerm) return true;
+  const pageHeading = page !== 'dashboard' && (
+    <View style={styles.pageHeading}>
+      <PageHeader title={t(pageTitles[page])}>
+        {protectedLog && (
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Reports')}
+            style={styles.reportShortcut} onPress={() => openChart('Daily')}>
+            <Feather name="bar-chart-2" size={20} color={colors.primary} />
+          </Pressable>
+        )}
+        {page === 'reports' && <ReportMenu entries={ledger.entries} now={now} />}
+      </PageHeader>
+    </View>
+  );
 
-    const names = entry.kind === 'transfer' ? [entry.from, entry.to] : entry.account ? [entry.account] : [];
-    const searchable = [entry.note, t(activityDetails(entry).title), formatAmount(entry.amount), String(entry.amount / 100), fullDateLabel.format(entry.timestamp)];
-    for (const id of names) searchable.push(translateLabel(accounts[id].name), translateLabel(accounts[id].short));
-    return normalizeDigits(searchable.join(' ')).toLocaleLowerCase(locale).includes(searchTerm);
-  }) : [];
-  const scrollView = (
+  const activityHeader = isLog ? (
+    <View style={[styles.content, styles.activityHeader]}>
+      {pageHeading}
+      {protectedLog && <ProtectedSummary entries={protectedEntries} now={now}
+        open={openChart} />}
+      <View style={styles.searchToolbar}>
+        <View style={[styles.searchField, searchFocused && styles.searchFocused]}>
+          <Feather name="search" size={15} color={colors.muted} accessible={false} />
+          <TextInput
+            accessibilityLabel={t(protectedLog ? 'Search protected money' : 'Search activity')}
+            placeholder={t(protectedLog ? 'Search protected money' : 'Search activity')}
+            placeholderTextColor={colors.placeholder}
+            autoCorrect={false}
+            keyboardAppearance={mode}
+            value={search}
+            onChangeText={changeSearch}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
+            style={styles.searchInput}
+          />
+          {!!search && (
+            <Pressable accessibilityRole="button" accessibilityLabel={t('Clear search')} onPress={() => changeSearch('')} style={styles.searchClear}>
+              <Feather name="x" size={14} color={colors.muted} accessible={false} />
+            </Pressable>
+          )}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('Filter activity')}
+          hitSlop={{ top: 4, bottom: 4 }}
+          onPress={() => setDetail({ screen: 'filters' })}
+          style={({ pressed }) => [styles.filterButton, pressed && styles.pressed]}
+        >
+          <Feather name="sliders" size={14} color={hasFilter ? colors.primary : colors.ink} accessible={false} />
+          <Text style={styles.filterButtonText}>{t('Filter')}</Text>
+        </Pressable>
+      </View>
+      <View style={styles.activityControls}>
+        <View style={styles.activitySelection}>
+          <Text style={[styles.meta, styles.filterName]}>{t(protectedLog ? 'Protected' : 'All types')}</Text>
+          <PageSizeDropdown value={pageSize} onSelect={size => { setPageSize(size); changePage(0); }} />
+        </View>
+        <Pressable accessibilityRole="button" style={styles.compactAction}
+          accessibilityLabel={t(protectedLog ? 'Add Protected Money' : 'Add entry')}
+          onPress={() => openEditor({ mode: 'entry', kind: protectedLog ? 'protected' : 'expense' })}>
+          <Feather name="plus" size={17} color={colors.ink} accessible={false} />
+          <Text style={styles.closeText}>{t('Add entry')}</Text>
+        </Pressable>
+      </View>
+      {hasFilter && (
+        <View style={styles.appliedFilters}>
+          {activityFilter !== 'all' && <Text style={styles.appliedFilter}>{t(activeFilterLabel)}</Text>}
+          {activityDate && <Text style={styles.appliedFilter}>{activityDateLabel(activityDate, fullDateLabel)}</Text>}
+        </View>
+      )}
+      {!scrollHeader && <ActivityHeaderEdge width={coverWidth} raised={activityScrolled} />}
+    </View>
+  ) : undefined;
+
+  const scrollView = isLog ? (
+    <FlatList
+      ref={activityScroll}
+      style={styles.activityScroll}
+      contentContainerStyle={[styles.activityListContent, { paddingBottom: 36 + navigationInset }]}
+      keyboardShouldPersistTaps="handled"
+      onScroll={scrollHeader ? undefined : ({ nativeEvent }) => {
+        const scrolled = nativeEvent.contentOffset.y > 1;
+        if (scrolled !== activityScrolled) setActivityScrolled(scrolled);
+      }}
+      scrollEventThrottle={48}
+      data={visibleEntries}
+      keyExtractor={(entry, index) => `${entry.timestamp}-${first + index}`}
+      ListHeaderComponent={scrollHeader ? activityHeader : undefined}
+      ListEmptyComponent={
+        <View style={styles.activity}>
+          <Text style={styles.empty}>{t(isFiltered ? 'No matching entries.' : 'Your entries will appear here.')}</Text>
+          {isFiltered && (
+            <Pressable accessibilityRole="button" style={styles.resetFilters} onPress={() => {
+              setActivityDate(null);
+              setActivityFilter('all');
+              changeSearch('');
+            }}>
+              <Text style={styles.closeText}>{t('Reset filters')}</Text>
+            </Pressable>
+          )}
+        </View>
+      }
+      renderItem={({ item: entry, index }) => {
+        const details = activityDetails(entry);
+        const amount = entry.kind === 'expense' ? -entry.amount : entry.amount;
+        const iconColor = {
+          income: colors.icons.income, expense: colors.icons.expense, savings: colors.icons.pulse,
+          investment: colors.primary, protected: colors.icons.income, transfer: colors.icons.transfer, adjustment: colors.icons.award,
+        }[entry.kind];
+        return (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setDetail({ screen: 'activity', entry })}
+            style={({ pressed }) => [styles.activityRow, singleColumn && styles.stackedRow, index > 0 && styles.divider, pressed && styles.pressed]}
+          >
+            <View style={styles.activityMark} accessibilityElementsHidden importantForAccessibility="no">
+              <Feather name={details.icon} color={iconColor} size={17} />
+            </View>
+            <View style={styles.activityDetails}>
+              <Text style={styles.activityName} numberOfLines={2}>{activityNote(entry) || t(details.title)}</Text>
+              <Text style={styles.meta}>{expenseCategory(entry) || t(details.title)} · {dateLabel.format(entry.timestamp)}</Text>
+              {entry.kind === 'transfer' ? (
+                <Text style={styles.meta}>{translateLabel(accounts[entry.from].short)} → {translateLabel(accounts[entry.to].short)}</Text>
+              ) : entry.account && <Text style={styles.meta}>{translateLabel(accounts[entry.account].name)}</Text>}
+            </View>
+            <View style={[styles.entryValue, singleColumn && styles.stackedValue]}>
+              <Text style={[styles.activityAmount, styles.entryAmount, amount < 0 && styles.negative, amount > 0 && (entry.kind === 'income' || entry.kind === 'protected' || entry.kind === 'savings') && styles.positive]}>
+                {formatAmount(amount)}
+              </Text>
+              {entry.kind === 'transfer' && <Text style={styles.meta}>{t('Fee {amount}', { amount: formatAmount(entry.fee) })}</Text>}
+            </View>
+            {!singleColumn && <Feather name="chevron-right" size={15} color={colors.muted} accessible={false} />}
+          </Pressable>
+        );
+      }}
+      ListFooterComponent={pageCount > 1 ? (
+        <View style={styles.pagination}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Previous page')}
+            disabled={currentPage === 0} onPress={() => changePage(currentPage - 1)}
+            style={[styles.pageButton, currentPage === 0 && styles.pressed]}>
+            <Feather name="chevron-left" size={20} color={colors.ink} accessible={false} />
+          </Pressable>
+          <Text accessibilityLiveRegion="polite" style={styles.pageNumber}>
+            {t('Page {page} of {total}', { page: (currentPage + 1).toLocaleString(locale), total: pageCount.toLocaleString(locale) })}
+          </Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Next page')}
+            disabled={currentPage === pageCount - 1} onPress={() => changePage(currentPage + 1)}
+            style={[styles.pageButton, currentPage === pageCount - 1 && styles.pressed]}>
+            <Feather name="chevron-right" size={20} color={colors.ink} accessible={false} />
+          </Pressable>
+        </View>
+      ) : undefined}
+    />
+  ) : (
       <ScrollView
-        contentContainerStyle={[styles.content, page === 'dashboard' && styles.dashboardContent, { paddingBottom: 36 + navigationInset }]}
+        contentContainerStyle={[styles.content, page === 'dashboard' && styles.dashboardContent,
+          { paddingBottom: 36 + navigationInset }]}
         stickyHeaderIndices={page === 'dashboard' ? [0] : undefined}
         removeClippedSubviews={page === 'dashboard' ? false : undefined}
         bounces={page !== 'dashboard'}
@@ -543,20 +746,9 @@ export function FinanceScreen(props: FinanceScreenProps) {
         keyboardShouldPersistTaps="handled"
       >
         {dashboardHeader}
-        {page === 'protected' && (
-          <Link href="/" dismissTo asChild>
-            <Pressable style={styles.backLink}>
-              <Text style={styles.closeText}>‹ {t('Dashboard')}</Text>
-            </Pressable>
-          </Link>
-        )}
-        {page !== 'dashboard' && (
-          <View style={styles.topBar}>
-            <Text accessibilityRole="header" style={styles.title}>{t(pageTitles[page])}</Text>
-          </View>
-        )}
+        {pageHeading}
 
-        {page === 'dashboard' && budget && (
+        {page === 'dashboard' && dashboard && (
           <Animated.View style={{ transform: [{ translateY: dashboardPull.contentOffset }] }}>
             <Animated.View style={[styles.dashboardPullIndicator, { transform: [{ translateY: dashboardPull.indicatorOffset }] }]}
               pointerEvents="none" accessible={dashboardPull.phase === 'refreshing'}
@@ -572,36 +764,63 @@ export function FinanceScreen(props: FinanceScreenProps) {
                 <Text accessibilityRole="alert" style={styles.dashboardRefreshError}>{t('Could not refresh the dashboard. Pull to try again.')}</Text>
               )}
               <DashboardOverview
-                totals={totals}
-                budget={summarizeBudget(ledger.entries, budget, now,
-                  ledger.budget === undefined ? readPlan(ledger.signature).monthlyBudget : 0)}
-                onOpenProtected={() => setDetail({ screen: 'protected' })}
+                totals={dashboard.totals}
+                budget={dashboard.budget}
+                onOpenProtected={() => router.push('/protected-money')}
               >
-                <View style={styles.quickActions}>
-                  <Pressable accessibilityRole="button" accessibilityLabel={t('Transfer money')} onPress={() => openEditor({ mode: 'transfer' })} style={({ pressed }) => [styles.quickAction, pressed && styles.pressed]}>
-                    <View style={[styles.quickIcon, styles.transferIcon]}>
-                      <GrowFiIcon name="transfer" size={22} color={colors.icons.dashboard.transfer} />
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                  onLayout={({ nativeEvent }) => setQuickRowWidth(nativeEvent.layout.width)}
+                  contentContainerStyle={styles.quickActions}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={t('Transfer money')} onPress={() => openEditor({ mode: 'transfer' })} style={({ pressed }) => [quickItemSize, pressed && styles.pressed]}>
+                    <View style={styles.quickIcon}>
+                      <GrowFiIcon name="transfer" size={20} color={colors.icons.dashboard.transfer} />
                     </View>
                     <Text style={styles.quickLabel}>{t('Transfer money')}</Text>
                   </Pressable>
                   <Link href="/loans" asChild>
-                    <Pressable accessibilityLabel={t('Borrow & Lend')} style={styles.quickAction}>
-                      <View style={[styles.quickIcon, styles.loansIcon]}>
-                        <Feather name="users" size={22} color={colors.icons.dashboard.loans} accessible={false} />
+                    <Pressable accessibilityLabel={t('Borrow & Lend')} style={quickItemSize}>
+                      <View style={styles.quickIcon}>
+                        <Feather name="users" size={20} color={colors.icons.dashboard.loans} accessible={false} />
                       </View>
                       <Text style={styles.quickLabel}>{t('Borrow & Lend')}</Text>
                     </Pressable>
                   </Link>
                   <Link href="/budget" asChild>
-                    <Pressable accessibilityLabel={t('Set budget')} style={styles.quickAction}>
-                      <View style={[styles.quickIcon, styles.budgetIcon]}>
-                        <Feather name="target" size={22} color={colors.primary} accessible={false} />
+                    <Pressable accessibilityLabel={t('Set budget')} style={quickItemSize}>
+                      <View style={styles.quickIcon}>
+                        <Feather name="target" size={20} color={colors.primary} accessible={false} />
                       </View>
                       <Text style={styles.quickLabel}>{t('Set budget')}</Text>
                     </Pressable>
                   </Link>
-                </View>
+                  <Link href="/expense-category" asChild>
+                    <Pressable accessibilityLabel={t('Category')} style={quickItemSize}>
+                      <View style={styles.quickIcon}>
+                        <Feather name="tag" size={20} color={colors.icons.expense} accessible={false} />
+                      </View>
+                      <Text style={styles.quickLabel}>{t('Category')}</Text>
+                    </Pressable>
+                  </Link>
+                  <Link href="/investments" asChild>
+                    <Pressable accessibilityLabel={t('Savings')} style={quickItemSize}>
+                      <View style={styles.quickIcon}>
+                        <GrowFiIcon name="savings" size={20} color={mode === 'dark' ? '#F6A77A' : '#B95025'} />
+                      </View>
+                      <Text style={styles.quickLabel}>{t('Savings')}</Text>
+                    </Pressable>
+                  </Link>
+                  <Link href="/dream-goals" asChild>
+                    <Pressable accessibilityLabel={t('Dream Goal')} style={quickItemSize}>
+                      <View style={styles.quickIcon}>
+                        <Feather name="star" size={20} color={colors.primary} accessible={false} />
+                      </View>
+                      <Text style={styles.quickLabel}>{t('Dream Goal')}</Text>
+                    </Pressable>
+                  </Link>
+                </ScrollView>
               </DashboardOverview>
+              <DreamDashboard goals={ledger.dreams ?? []} visible={balanceVisible} />
+              <InvestmentCard ledger={ledger} now={now} visible={balanceVisible} />
               <SpendingBreakdown entries={ledger.entries} now={now} />
             </View>
             <SignatureCards ledger={ledger} now={now} visible={balanceVisible} inViewport={signaturesVisible} onLayout={onSignatureLayout} />
@@ -626,43 +845,47 @@ export function FinanceScreen(props: FinanceScreenProps) {
           </Pressable>
         )}
 
-        {page === 'protected' && (
-          <ProtectedMoneyReport
-            entries={ledger.entries}
-            now={now}
-            onAdd={() => openEditor({ mode: 'entry', kind: 'protected' })}
-          />
-        )}
-
         {page === 'cash' && (
           <>
-            <View style={[styles.activity, styles.cashAccounts]}>
-              {accountIds.map((id, index) => {
+            <View style={styles.cashAccounts}>
+              {accountIds.map((id) => {
                 const name = translateLabel(accounts[id].name);
                 const visible = cashBalanceVisible(id);
                 const value = visible ? formatAmount(ledger.balances[id]) : null;
+                const details = (
+                  <>
+                    <Text style={styles.activityName} numberOfLines={2}>{name}</Text>
+                    {isBank(id) && <Text style={styles.meta}>{t(accounts[id].type ?? defaultBankType(id))}</Text>}
+                    <Text style={styles.cashAmount} adjustsFontSizeToFit numberOfLines={1}>{value ?? '••••••'}</Text>
+                  </>
+                );
 
                 return (
-                  <View key={id} style={[styles.cashAccountRow, index > 0 && styles.divider]}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t('Edit balance for {account}, {amount}', { account: name, amount: value ?? t('balance hidden') })}
-                      onPress={() => openEditor({ mode: 'balance' }, id)}
-                      style={({ pressed }) => [styles.activityRow, styles.cashAccountEdit, pressed && styles.pressed]}
-                    >
-                      <AccountIcon account={id} />
-                      <Text style={[styles.activityName, styles.activityDetails]} numberOfLines={2}>{name}</Text>
-                      <Text style={styles.activityAmount} adjustsFontSizeToFit numberOfLines={1}>{value ?? '••••••'}</Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t(visible ? 'Hide balance for {account}' : 'Show balance for {account}', { account: name })}
-                      accessibilityState={{ expanded: visible }}
-                      onPress={() => toggleCashBalance(id)}
-                      style={({ pressed }) => [styles.cashBalanceButton, pressed && styles.pressed]}
-                    >
-                      <CashBalanceEye visible={visible} />
-                    </Pressable>
+                  <View key={id} style={[styles.cashCell, singleColumn && styles.cashCellWide]}>
+                    <View style={styles.cashCard}>
+                      <View style={styles.cashCardHeader}>
+                        <AccountIcon account={id} logo={accounts[id].logo} />
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={t(visible ? 'Hide balance for {account}' : 'Show balance for {account}', { account: name })}
+                          accessibilityState={{ expanded: visible }}
+                          onPress={() => toggleCashBalance(id)}
+                          style={({ pressed }) => [styles.cashBalanceButton, pressed && styles.pressed]}
+                        >
+                          <CashBalanceEye visible={visible} />
+                        </Pressable>
+                      </View>
+                      {isBank(id) ? <View style={styles.cashDetails}>{details}</View> : (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={t('Edit balance for {account}, {amount}', { account: name, amount: value ?? t('balance hidden') })}
+                          onPress={() => openEditor({ mode: 'balance' }, id)}
+                          style={({ pressed }) => [styles.cashDetails, pressed && styles.pressed]}
+                        >
+                          {details}
+                        </Pressable>
+                      )}
+                    </View>
                   </View>
                 );
               })}
@@ -674,14 +897,7 @@ export function FinanceScreen(props: FinanceScreenProps) {
             >
               <Text style={styles.primaryText}>⇄ {t('Transfer money')}</Text>
             </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => openEditor({ mode: 'check' })}
-              style={[styles.secondaryButton, styles.divider]}
-            >
-              <Text style={styles.closeText}>{t('Balance Check')}</Text>
-            </Pressable>
-            <Link href="/reports" replace asChild>
+            <Link href="/reports" push asChild>
               <Pressable style={StyleSheet.flatten([styles.secondaryButton, styles.divider])}>
                 <Text style={styles.closeText}>{t('View reports')}</Text>
               </Pressable>
@@ -691,96 +907,18 @@ export function FinanceScreen(props: FinanceScreenProps) {
 
         {page === 'reports' && (
           <PeriodReport
-            entries={ledger.entries}
+            ledger={ledger}
             now={now}
             onEditAdjustment={(adjustment) => openEditor({ mode: 'classify', adjustment })}
           />
         )}
 
-        {page === 'activity' && (
-          <>
-            <View style={styles.searchToolbar}>
-              <View style={[styles.searchField, searchFocused && styles.searchFocused]}>
-                <Feather name="search" size={18} color={colors.muted} accessible={false} />
-                <TextInput
-                  accessibilityLabel={t('Search activity')}
-                  placeholder={t('Search activity')}
-                  placeholderTextColor={colors.muted}
-                  autoCorrect={false}
-                  keyboardAppearance={mode}
-                  value={search}
-                  onChangeText={setSearch}
-                  onFocus={() => setSearchFocused(true)}
-                  onBlur={() => setSearchFocused(false)}
-                  style={styles.searchInput}
-                />
-                {!!search && (
-                  <Pressable accessibilityRole="button" accessibilityLabel={t('Clear search')} onPress={() => setSearch('')} style={styles.searchClear}>
-                    <Feather name="x" size={17} color={colors.muted} accessible={false} />
-                  </Pressable>
-                )}
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('Filter activity')}
-                onPress={() => setDetail({ screen: 'filters' })}
-                style={({ pressed }) => [styles.filterButton, pressed && styles.pressed]}
-              >
-                <Feather name="sliders" size={17} color={activityFilter !== 'all' ? colors.primary : colors.ink} accessible={false} />
-                <Text style={styles.activityName}>{t('Filter')}</Text>
-              </Pressable>
-            </View>
-            <View style={styles.activityControls}>
-              <Text style={styles.meta}>{t(activeFilterLabel)}</Text>
-              <Pressable accessibilityRole="button" style={styles.compactAction} onPress={() => openEditor({ mode: 'entry', kind: 'expense' })}>
-                <Feather name="plus" size={17} color={colors.ink} accessible={false} />
-                <Text style={styles.closeText}>{t('Add entry')}</Text>
-              </Pressable>
-            </View>
-            <View style={styles.activity}>
-              {entries.length === 0 && <Text style={styles.empty}>{t(isFiltered ? 'No matching entries.' : 'Your entries will appear here.')}</Text>}
-              {entries.map((entry, index) => {
-                const details = activityDetails(entry);
-                const amount = entry.kind === 'expense' ? -entry.amount : entry.amount;
-                const iconColor = {
-                  income: colors.icons.income, expense: colors.icons.expense, savings: colors.icons.pulse,
-                  protected: colors.icons.income, transfer: colors.icons.transfer, adjustment: colors.icons.award,
-                }[entry.kind];
-                return (
-                  <Pressable
-                    key={`${entry.timestamp}-${index}`}
-                    accessibilityRole="button"
-                    onPress={() => setDetail({ screen: 'activity', entry })}
-                    style={({ pressed }) => [styles.activityRow, index > 0 && styles.divider, pressed && styles.pressed]}
-                  >
-                    <View style={styles.activityMark} accessibilityElementsHidden importantForAccessibility="no">
-                      <Feather name={details.icon} color={iconColor} size={17} />
-                    </View>
-                    <View style={styles.activityDetails}>
-                      <Text style={styles.activityName} numberOfLines={2}>{entry.note || t(details.title)}</Text>
-                      <Text style={styles.meta}>{t(details.title)} · {dateLabel.format(entry.timestamp)}</Text>
-                      {entry.kind === 'transfer' ? (
-                        <Text style={styles.meta}>{translateLabel(accounts[entry.from].short)} → {translateLabel(accounts[entry.to].short)}</Text>
-                      ) : entry.account && <Text style={styles.meta}>{translateLabel(accounts[entry.account].name)}</Text>}
-                    </View>
-                    <View style={styles.entryValue}>
-                      <Text style={[styles.activityAmount, styles.entryAmount, amount < 0 && styles.negative, amount > 0 && (entry.kind === 'income' || entry.kind === 'protected' || entry.kind === 'savings') && styles.positive]}>
-                        {formatAmount(amount)}
-                      </Text>
-                      {entry.kind === 'transfer' && <Text style={styles.meta}>{t('Fee {amount}', { amount: formatAmount(entry.fee) })}</Text>}
-                    </View>
-                    <Feather name="chevron-right" size={15} color={colors.muted} accessible={false} />
-                  </Pressable>
-                );
-              })}
-            </View>
-          </>
-        )}
       </ScrollView>
   );
 
   return (
     <SafeAreaView style={styles.screen} edges={['left', 'right']}>
+      {!scrollHeader && activityHeader}
       {page === 'dashboard' ? (
         <DashboardPullGesture viewport={dashboardViewport} disabled={(!canPull && !pullDragging) || dashboardPull.phase === 'refreshing'}
           translation={dashboardPull.translation} onBeginPull={dashboardPull.begin}
@@ -794,17 +932,86 @@ export function FinanceScreen(props: FinanceScreenProps) {
   );
 }
 
+function ActivityHeaderEdge({ width, raised }: { width: number; raised: boolean }) {
+  const { colors } = useAppTheme();
+  const styles = useStyles();
+  // Follow the dashboard's 14-point inverse corners with the shadow as well.
+  const edge = `M0 14 A14 14 0 0 1 14 0 H${width - 14} A14 14 0 0 1 ${width} 14`;
+  return (
+    <View pointerEvents="none" accessible={false} style={styles.activityEdge}>
+      <Svg width="100%" height={22} viewBox={`0 0 ${width} 22`} preserveAspectRatio="none">
+        {[14, 10, 6, 3].map(size => (
+          <Path key={size} d={edge} fill="none" stroke={colors.navigationShadow}
+            strokeWidth={size} strokeOpacity={raised ? 0.24 : 0.15} />
+        ))}
+        <Path d={`${edge} V0 H0 Z`} fill={colors.background} />
+      </Svg>
+    </View>
+  );
+}
+
+function PageSizeDropdown({ value, onSelect }: { value: PageSize; onSelect: (size: PageSize) => void }) {
+  const locked = useContext(Locked);
+  const { t, locale } = useLanguage();
+  const { colors } = useAppTheme();
+  const styles = useStyles();
+  const trigger = useRef<ComponentRef<typeof View>>(null);
+  const [anchor, setAnchor] = useState<{ x: number; y: number; height: number } | null>(null);
+  const { width, height } = useWindowDimensions();
+  const { top, bottom } = useSafeAreaInsets();
+  const label = (size: PageSize) => size === 'all' ? t('All') : size.toLocaleString(locale);
+  const below = anchor ? height - bottom - anchor.y - anchor.height - 8 : 0;
+  const above = anchor ? anchor.y - top - 8 : 0;
+  const openBelow = below >= 232 || below >= above;
+  const close = () => setAnchor(null);
+
+  return (
+    <>
+      <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel={t('Per page')}
+        accessibilityValue={{ text: label(value) }} accessibilityState={{ expanded: !!anchor }}
+        hitSlop={{ top: 10, bottom: 10 }} style={styles.sizeTrigger} onPress={() => {
+          Keyboard.dismiss();
+          trigger.current?.measureInWindow((x, y, _, height) => setAnchor({ x, y, height }));
+        }}>
+        <Text style={styles.sizeText}>{label(value)}</Text>
+        <Feather name={anchor ? 'chevron-up' : 'chevron-down'} size={12} color={colors.ink} accessible={false} />
+      </Pressable>
+      {anchor && (
+        <Modal transparent statusBarTranslucent visible={!locked} onRequestClose={close}>
+          <Pressable style={StyleSheet.absoluteFill} accessible={false} onPress={close} />
+          <View style={[styles.sizeMenu, { left: Math.max(8, Math.min(anchor.x, width - 120)) }, openBelow
+            ? { top: anchor.y + anchor.height + 3, maxHeight: below }
+            : { bottom: height - anchor.y + 3, maxHeight: above }]}>
+            <ScrollView>
+              {pageSizes.map(size => (
+                <Pressable key={size} accessibilityRole="button" accessibilityLabel={label(size)}
+                  accessibilityState={{ selected: size === value }}
+                  onPress={() => { close(); onSelect(size); }}
+                  style={[styles.sizeOption, size === value && styles.sizeSelected]}>
+                  <Text style={styles.sizeText}>{label(size)}</Text>
+                  {size === value && <Feather name="check" size={16} color={colors.primary} accessible={false} />}
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        </Modal>
+      )}
+    </>
+  );
+}
+
 function BalanceReport({ adjustments, onEdit }: {
   adjustments: Adjustment[];
   onEdit: (adjustment: Adjustment) => void;
 }) {
+  const { accounts } = useAccounts();
   const styles = useStyles();
   const { t, translateLabel, dateLabel, formatAmount } = useLanguage();
   return (
-    <View style={styles.report}>
-      <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Balance adjustments')}</Text>
+    <View style={styles.reportPanel}>
+      <Text accessibilityRole="header" style={styles.reportHeading}>{t('Balance adjustments')}</Text>
       {adjustments.length === 0 && (
-        <Text style={styles.meta}>{t('No balance adjustments recorded for this period.')}</Text>
+        <Text style={styles.reportCaption}>{t('No balance adjustments recorded for this period.')}</Text>
       )}
       {adjustments.map((entry, index) => (
         <Pressable
@@ -820,8 +1027,8 @@ function BalanceReport({ adjustments, onEdit }: {
         >
           <View style={styles.activityDetails}>
             <Text style={styles.activityName}>{t(adjustmentLabels[entry.reason])}</Text>
-            <Text style={styles.meta}>{translateLabel(accounts[entry.account].name)} · {dateLabel.format(entry.timestamp)}</Text>
-            {!!entry.note && <Text style={styles.meta}>{entry.note}</Text>}
+            <Text style={styles.reportCaption}>{translateLabel(accounts[entry.account].name)} · {dateLabel.format(entry.timestamp)}</Text>
+            {!!entry.note && <Text style={styles.reportCaption}>{entry.note}</Text>}
           </View>
           <Text style={styles.activityAmount}>{formatAmount(entry.amount)} ›</Text>
         </Pressable>
@@ -830,7 +1037,8 @@ function BalanceReport({ adjustments, onEdit }: {
   );
 }
 
-function EntryDetails({ entry }: { entry: ActivityEntry }) {
+function EntryDetails({ entry, note }: { entry: ActivityEntry; note: string }) {
+  const { accounts } = useAccounts();
   const styles = useStyles();
   const { t, translateLabel, formatAmount, fullDateLabel } = useLanguage();
   const details = activityDetails(entry);
@@ -839,6 +1047,7 @@ function EntryDetails({ entry }: { entry: ActivityEntry }) {
     { label: t('Date'), value: fullDateLabel.format(entry.timestamp) },
   ];
 
+  if (entry.eventId) rows.push({ label: t('Investment'), value: entry.eventId });
   if (entry.kind === 'transfer') {
     rows.push(
       { label: t('From account'), value: translateLabel(accounts[entry.from].name) },
@@ -854,7 +1063,7 @@ function EntryDetails({ entry }: { entry: ActivityEntry }) {
       <Text style={styles.detailAmount} adjustsFontSizeToFit numberOfLines={1}>
         {formatAmount(entry.kind === 'expense' ? -entry.amount : entry.amount)}
       </Text>
-      {!!entry.note && <Text style={styles.detailNote}>{entry.note}</Text>}
+      {!!note && <Text style={styles.detailNote}>{note}</Text>}
       {rows.map(({ label, value }) => (
         <View key={label} style={styles.detailLine}>
           <Text style={styles.meta}>{label}</Text>
@@ -876,9 +1085,9 @@ function CashBalanceEye({ visible }: { visible: boolean }) {
   return <Feather name={visible ? 'eye-off' : 'eye'} size={18} color={visible ? colors.primary : colors.ink} accessible={false} />;
 }
 
-function AccountIcon({ account }: { account: Account }) {
+export function AccountIcon({ account, logo }: { account: Account; logo?: string }) {
   const styles = useStyles();
-  const icon = bankIcons[account];
+  const icon = logo ? { uri: logo } : bankIcons[account];
 
   return (
     <View
@@ -892,6 +1101,8 @@ function AccountIcon({ account }: { account: Account }) {
     >
       {icon ? (
         <Image style={styles.bankIconImage} resizeMode="contain" source={icon} />
+      ) : account.startsWith('bank-') ? (
+        <Feather name="credit-card" size={20} color={styles.activityName.color} />
       ) : account === 'wallet' ? (
         <View style={styles.walletIconBody}>
           <View style={styles.walletIconClasp} />
@@ -906,19 +1117,21 @@ function AccountIcon({ account }: { account: Account }) {
   );
 }
 
-function AccountPicker({ label, value, disabled, onChange }: {
+function AccountPicker({ label, value, disabled, onChange, cashOnly }: {
+  cashOnly?: boolean;
   label: string;
   value: Account;
   disabled: boolean;
   onChange: (account: Account) => void;
 }) {
+  const { accounts, accountIds } = useAccounts();
   const styles = useStyles();
   const { translateLabel } = useLanguage();
   return (
     <>
       <Text style={styles.fieldLabel}>{label}</Text>
       <View style={styles.kindGroup}>
-        {accountIds.map((id) => (
+        {accountIds.filter((id) => !cashOnly || !isBank(id)).map((id) => (
           <Pressable
             key={id}
             accessibilityRole="button"
@@ -936,139 +1149,62 @@ function AccountPicker({ label, value, disabled, onChange }: {
   );
 }
 
-function ProtectedMoneyReport({ entries, now, onAdd }: {
-  entries: Ledger['entries'];
-  now: Date;
-  onAdd: () => void;
-}) {
-  const styles = useStyles();
-  const { t, monthLabel } = useLanguage();
-  const [monthOffset, setMonthOffset] = useState(0);
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  const day = now.getDate();
-  const monthStart = new Date(year, month + monthOffset, 1);
-  const today = summarizeProtectedMoney(entries, new Date(year, month, day), new Date(year, month, day + 1));
-  const monthly = summarizeProtectedMoney(entries, monthStart, new Date(year, month + monthOffset + 1, 1));
-
-  return (
-    <View style={styles.reportList}>
-      <Text style={styles.meta}>{t('Track what you keep by skipping purchases, then set that money aside to grow your savings.')}</Text>
-      <View style={styles.report}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Today’s purposes')}</Text>
-        <ProtectedBreakdown summary={today} emptyMessage={t('No Protected Money logged today.')} />
-        <Pressable accessibilityRole="button" onPress={onAdd} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
-          <Text style={styles.primaryText}>+ {t('Add Protected Money')}</Text>
-        </Pressable>
-      </View>
-      <View style={styles.report}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Monthly report')}</Text>
-        <ReportPeriodSelector label={monthLabel.format(monthStart)} unit="month" offset={monthOffset} onChange={setMonthOffset} />
-        <ProtectedBreakdown summary={monthly} emptyMessage={t('No Protected Money logged this month.')} />
-      </View>
-    </View>
-  );
-}
-
-function ProtectedBreakdown({ summary, emptyMessage }: {
-  summary: ReturnType<typeof summarizeProtectedMoney>;
-  emptyMessage: string;
-}) {
-  const styles = useStyles();
-  const { t, formatAmount } = useLanguage();
-  return (
-    <>
-      <Metric label={t('Total protected')} value={summary.total} savings />
-      {summary.purposes.length === 0 && <Text style={styles.meta}>{emptyMessage}</Text>}
-      {summary.purposes.map(({ label, amount }) => (
-        <View key={label} style={[styles.activityRow, styles.divider]}>
-          <Text style={[styles.activityName, styles.activityDetails]}>{label || t('No purpose recorded')}</Text>
-          <Text style={[styles.activityAmount, styles.positive]}>{formatAmount(amount)}</Text>
-        </View>
-      ))}
-    </>
-  );
-}
-
-function ReportPeriodSelector({ label, unit, offset, onChange }: {
-  label: string | number;
-  unit: 'month' | 'year';
-  offset: number;
-  onChange: (offset: number) => void;
-}) {
-  const styles = useStyles();
-  const { t } = useLanguage();
-  return (
-    <View style={styles.reportPeriod}>
-      <Pressable accessibilityRole="button" accessibilityLabel={t(unit === 'month' ? 'Previous month' : 'Previous year')} onPress={() => onChange(offset - 1)} style={styles.reportArrow}>
-        <Text style={styles.sectionTitle}>‹</Text>
-      </Pressable>
-      <Text style={styles.reportPeriodLabel}>{label}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={t(unit === 'month' ? 'Next month' : 'Next year')} disabled={offset === 0} onPress={() => onChange(offset + 1)} style={[styles.reportArrow, offset === 0 && styles.pressed]}>
-        <Text style={styles.sectionTitle}>›</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-function PeriodReport({ entries, now, onEditAdjustment }: {
-  entries: Ledger['entries'];
+function PeriodReport({ ledger, now, onEditAdjustment }: {
+  ledger: Ledger;
   now: Date;
   onEditAdjustment: (adjustment: Adjustment) => void;
 }) {
+  const { accounts, accountIds } = useAccounts();
   const styles = useStyles();
   const { colors } = useAppTheme();
-  const { t, monthLabel, yearLabel, formatAmount, translateLabel } = useLanguage();
-  const [period, setPeriod] = useState<ReportPeriod>('Monthly');
-  const [offset, setOffset] = useState(0);
-  const monthly = period === 'Monthly';
-  const year = now.getFullYear() + (monthly ? 0 : offset);
-  const month = monthly ? now.getMonth() + offset : 0;
-  const start = new Date(year, month, 1);
-  const end = monthly ? new Date(year, month + 1, 1) : new Date(year + 1, 0, 1);
-  const report = summarizeReport(entries, start, end);
+  const { t, formatAmount, translateLabel } = useLanguage();
+  const [period, setPeriod] = useState<Period>('Daily');
+  const [page, setPage] = useState(0);
+  const [focus, setFocus] = useState<number | null>(null);
+  const entries = useMemo(() => reportEntries(ledger), [ledger]);
+  const ranges = useMemo(() => windows(now, period, page), [now, period, page]);
+  const report = useMemo(() => financialReport(entries, ranges, focus), [entries, ranges, focus]);
+
+  function move(step: number) {
+    if (focus === null) setPage(page + step);
+    else {
+      const index = focus + step;
+      if (index < 0 || index >= ranges.length) setPage(page + step);
+      setFocus((index + ranges.length) % ranges.length);
+    }
+  }
 
   return (
-    <View style={styles.reportList}>
-      <View style={styles.report}>
-        <View style={styles.kindGroup}>
-          {(['Monthly', 'Yearly'] as const).map((choice) => (
-            <Pressable
-              key={choice}
-              accessibilityRole="button"
-              accessibilityState={{ selected: period === choice }}
-              onPress={() => { setPeriod(choice); setOffset(0); }}
-              style={[styles.kindButton, period === choice && styles.kindSelected]}
-            >
-              <Text style={[styles.kindText, period === choice && styles.kindTextSelected]}>{t(choice)}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <ReportPeriodSelector label={monthly ? monthLabel.format(start) : yearLabel.format(year)} unit={monthly ? 'month' : 'year'} offset={offset} onChange={setOffset} />
-      </View>
+    <View style={styles.reportsBody}>
+      <ReportOverview report={report} period={period} focus={focus} select={setFocus}
+        current={page === 0 && (focus === null || focus === ranges.length - 1)} move={move}
+        change={choice => { setPeriod(choice); setFocus(null); setPage(0); }} />
+      <Text accessibilityRole="header" style={styles.reportHeading}>{t('Report details')}</Text>
+      <Link href="/investment-reports" asChild>
+        <Pressable style={styles.investmentLink}>
+          <Text style={styles.investmentLabel}>{t('Savings & Investments')} →</Text>
+        </Pressable>
+      </Link>
       <View style={styles.reportGrid}>
         <Link href="/protected-money" asChild>
           <Pressable
             accessibilityLabel={t('Protected Money Log')}
-            style={StyleSheet.flatten([styles.reportMetric, styles.reportMetricEmphasized, styles.reportLink])}
+            style={StyleSheet.flatten([styles.reportMetric, styles.reportLink])}
           >
-            <Metric label={t('Protected Money')} value={report.totals.protected} savings />
+            <Metric compact label={t('Protected Money')} value={report.totals.protected} />
             <Feather name="chevron-right" size={17} color={colors.muted} accessible={false} />
           </Pressable>
         </Link>
-        <ReportMetric label={t('Savings')} value={report.totals.savings} positive emphasized />
-        <ReportMetric label={t('Total income')} value={report.totals.income} positive />
-        <ReportMetric label={t('Total cost')} value={report.totals.expense} />
         <ReportMetric label={t('Lost Money')} value={report.balance.lost} />
         <ReportMetric label={t('Transfer fees')} value={report.fees.total} />
         <ReportMetric label={t('Unmatched shortage')} value={report.balance.unmatchedShortage} />
         <ReportMetric label={t('Unmatched extra')} value={report.balance.unmatchedExtra} />
         <ReportMetric label={t('Extra Cash')} value={report.balance.extraCash} />
       </View>
-      <View style={styles.report}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Fees by account')}</Text>
-        <Text style={styles.meta}>{t('Transfer fees are included in total cost.')}</Text>
-        {report.fees.count === 0 && <Text style={styles.meta}>{t('No transfer fees recorded for this period.')}</Text>}
+      <View style={styles.reportPanel}>
+        <Text accessibilityRole="header" style={styles.reportHeading}>{t('Fees by account')}</Text>
+        <Text style={styles.reportCaption}>{t('Transfer fees are included in total cost.')}</Text>
+        {report.fees.count === 0 && <Text style={styles.reportCaption}>{t('No transfer fees recorded for this period.')}</Text>}
         {accountIds.filter((id) => report.fees.byAccount[id] > 0).map((id) => (
           <View key={id} style={[styles.activityRow, styles.divider]}>
             <Text style={[styles.activityName, styles.activityDetails]}>{translateLabel(accounts[id].name)}</Text>
@@ -1077,26 +1213,27 @@ function PeriodReport({ entries, now, onEditAdjustment }: {
         ))}
       </View>
       <BalanceReport adjustments={report.adjustments} onEdit={onEditAdjustment} />
+      <ReportExport report={report} />
     </View>
   );
 }
 
-function ReportMetric({ label, value, positive, emphasized }: { label: string; value: number; positive?: boolean; emphasized?: boolean }) {
+function ReportMetric({ label, value }: { label: string; value: number }) {
   const styles = useStyles();
   return (
-    <View style={[styles.reportMetric, emphasized && styles.reportMetricEmphasized]}>
-      <Metric label={label} value={value} savings={positive} />
+    <View style={styles.reportMetric}>
+      <Metric compact label={label} value={value} />
     </View>
   );
 }
 
-function Metric({ label, value, savings }: { label: string; value: number; savings?: boolean }) {
+function Metric({ label, value, compact }: { compact?: boolean; label: string; value: number }) {
   const styles = useStyles();
   const { formatAmount } = useLanguage();
   return (
     <View style={styles.metric}>
-      <Text style={styles.meta}>{label}</Text>
-      <Text style={[styles.metricValue, savings && styles.positive]} adjustsFontSizeToFit numberOfLines={1}>
+      <Text style={compact ? styles.reportCaption : styles.meta}>{label}</Text>
+      <Text style={[styles.metricValue, compact && styles.reportValue]} adjustsFontSizeToFit numberOfLines={1}>
         {formatAmount(value)}
       </Text>
     </View>
@@ -1106,57 +1243,97 @@ function Metric({ label, value, savings }: { label: string; value: number; savin
 const useStyles = createThemedStyles((colors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 20 },
-  content: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 20 },
-  dashboardHeader: { width: '100%', maxWidth: 560, alignSelf: 'center' },
+  content: { ...pageContent },
+  dashboardHeader: { ...pageFrame },
   dashboardContent: { paddingHorizontal: 0, paddingTop: 0 },
-  dashboardBody: { paddingHorizontal: 20, paddingTop: dashboardTopGap },
+  dashboardBody: { paddingHorizontal: spacing.page, paddingTop: dashboardTopGap },
   dashboardPullIndicator: { position: 'absolute', top: -16, left: 0, right: 0, height: 32,
     alignItems: 'center', justifyContent: 'center' },
-  dashboardRefreshError: { color: colors.error, fontSize: 13, textAlign: 'center', marginBottom: 10 },
-  backLink: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
-  topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 18 },
-  title: { ...typography.screenTitle, color: colors.ink },
-  reportList: { gap: 14 },
-  reportGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  reportMetric: { flexBasis: '47%', flexGrow: 1, minWidth: 0, padding: 13, borderRadius: surfaceRadius, borderBottomWidth: 1, borderBottomColor: colors.cardDivider, backgroundColor: colors.surface },
-  reportMetricEmphasized: { backgroundColor: colors.highlighted },
+  dashboardRefreshError: { color: colors.error, ...typography.caption, textAlign: 'center', marginBottom: 10 },
+  pageHeading: { marginBottom: 10 },
+  reportShortcut: { marginLeft: 'auto', minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  loadingHeading: { paddingHorizontal: spacing.page, paddingTop: spacing.page },
+  investmentLink: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.cardDivider },
+  investmentLabel: { color: colors.ink, fontSize: 12, fontWeight: '600' },
+  reportsBody: { gap: 10 },
+  reportPanel: { padding: 14, gap: 6, borderRadius: 14, borderWidth: 1, borderColor: colors.cardDivider, backgroundColor: colors.surface },
+  reportHeading: { color: colors.ink, fontSize: 14, fontWeight: '600' },
+  reportCaption: { color: colors.muted, fontSize: 12, fontWeight: '500' },
+  reportValue: { fontSize: 16 },
+  reportGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  reportMetric: { flexBasis: '47%', flexGrow: 1, minWidth: 0, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.cardDivider, backgroundColor: colors.surface },
   reportLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
-  sectionTitle: { ...typography.sectionTitle, color: colors.ink, flexShrink: 1 },
-  meta: { color: colors.muted, fontSize: 13, fontWeight: '600' },
+  meta: { color: colors.muted, ...typography.caption },
   balanceCard: { backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.cardDivider, borderRadius: surfaceRadius, paddingHorizontal: 18, paddingVertical: 10 },
   balanceHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  balanceLabel: { flexShrink: 1, color: colors.muted, fontSize: 14, fontWeight: '600' },
+  balanceLabel: { flexShrink: 1, color: colors.muted, ...typography.field },
   balanceAmount: { ...typography.amount, flexShrink: 1, color: colors.ink },
   metric: { flexShrink: 1, minWidth: 0, gap: 1 },
   metricValue: { ...typography.metric, color: colors.ink },
   positive: { color: colors.success },
-  quickActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  quickAction: { flexBasis: '29%', flexGrow: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', padding: 10, gap: 8, borderRadius: surfaceRadius, backgroundColor: colors.surface, borderBottomColor: colors.cardDivider, borderBottomWidth: 1 },
-  quickIcon: { width: 38, height: 38, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  transferIcon: { backgroundColor: `${colors.icons.dashboard.transfer}18` },
-  loansIcon: { backgroundColor: `${colors.icons.dashboard.loans}18` },
-  budgetIcon: { backgroundColor: `${colors.primary}18` },
-  quickLabel: { alignSelf: 'stretch', color: colors.ink, fontSize: 13, fontWeight: '700', textAlign: 'center' },
+  quickActions: { flexDirection: 'row', gap: quickGap },
+  quickAction: { minHeight: 72, alignItems: 'center', justifyContent: 'flex-start', paddingVertical: 7, paddingHorizontal: 1, gap: 4, borderRadius: surfaceRadius, backgroundColor: colors.surface },
+  quickIcon: { width: 28, height: 28, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  quickLabel: { alignSelf: 'stretch', color: colors.ink, fontSize: 11, fontWeight: '400', textAlign: 'center' },
   primaryButton: { marginTop: 12, minHeight: 50, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, backgroundColor: colors.primary, borderRadius: surfaceRadius },
-  primaryText: { color: colors.onPrimary, fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  primaryText: { color: colors.onPrimary, ...typography.button },
   pressed: { opacity: 0.7 },
-  activity: { backgroundColor: colors.surface, borderRadius: surfaceRadius, borderBottomWidth: 1, borderBottomColor: colors.cardDivider, paddingHorizontal: 12 },
-  cashAccounts: { marginTop: 14 },
-  cashAccountRow: { flexDirection: 'row', alignItems: 'center' },
-  cashAccountEdit: { flex: 1, minWidth: 0 },
+  activity: { marginHorizontal: spacing.page, backgroundColor: colors.surface, borderRadius: surfaceRadius, borderBottomWidth: 1, borderBottomColor: colors.cardDivider, paddingHorizontal: 12 },
+  cashAccounts: { marginTop: 10, marginHorizontal: -5, flexDirection: 'row', flexWrap: 'wrap' },
+  cashCell: { width: '50%', padding: 5 },
+  cashCellWide: { width: '100%' },
+  cashCard: {
+    flexGrow: 1, minHeight: 148, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 14,
+    borderRadius: surfaceRadius, backgroundColor: colors.surface, borderBottomColor: colors.cardDivider, borderBottomWidth: 1,
+  },
+  cashCardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginRight: -8 },
+  cashDetails: { flexGrow: 1, gap: 4, paddingTop: 6 },
+  cashAmount: { ...typography.rowAmount, color: colors.ink, marginTop: 'auto', paddingTop: 8 },
   cashBalanceButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  searchToolbar: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
-  searchField: { flex: 1, minWidth: 0, minHeight: 48, alignItems: 'center', flexDirection: 'row', gap: 7, paddingHorizontal: 10, borderRadius: surfaceRadius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
-  searchFocused: { borderColor: colors.accent },
-  searchInput: { flex: 1, minWidth: 0, minHeight: 44, color: colors.ink, fontSize: 14, outlineWidth: 0 },
-  searchClear: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  filterButton: { minHeight: 48, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderRadius: surfaceRadius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
-  activityControls: { minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  activityHeader: { zIndex: 1, backgroundColor: colors.background },
+  activityEdge: { position: 'absolute', left: 0, right: 0, bottom: -22, height: 22 },
+  activityScroll: { flex: 1 },
+  activityListContent: pageFrame,
+  searchToolbar: { flexDirection: 'row', alignItems: 'stretch', gap: 7, paddingVertical: 4 },
+  searchField: { flex: 1, minWidth: 0, minHeight: 36, alignItems: 'center', flexDirection: 'row', gap: 6,
+    paddingHorizontal: 9, borderBottomWidth: 1, borderBottomColor: colors.ink + '26', backgroundColor: colors.surface },
+  searchFocused: { borderBottomColor: colors.accent },
+  searchInput: { flex: 1, minWidth: 0, minHeight: 34, paddingVertical: 0, color: colors.ink, ...typography.caption, outlineWidth: 0 },
+  searchClear: { minWidth: 32, minHeight: 34, marginRight: -8, alignItems: 'center', justifyContent: 'center' },
+  filterButton: { minHeight: 36, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5,
+    paddingHorizontal: 9 },
+  filterButtonText: { fontSize: 12, fontWeight: '600', color: colors.ink },
+  activitySelection: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 6, flexShrink: 1 },
+  filterName: { flexShrink: 1 },
+  appliedFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingBottom: 10 },
+  appliedFilter: { maxWidth: '100%', paddingVertical: 5, paddingHorizontal: 9, borderRadius: 8, overflow: 'hidden',
+    backgroundColor: colors.primary + '12', color: colors.ink, fontSize: 12, fontWeight: '500' },
+  sizeTrigger: { minHeight: 26, minWidth: 44, paddingHorizontal: 6, flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'center', gap: 3, backgroundColor: colors.ink + '0C', borderRadius: 6 },
+  sizeMenu: { position: 'absolute', width: 112, borderRadius: 13, overflow: 'hidden', backgroundColor: colors.surface,
+    borderWidth: 1, borderColor: colors.cardDivider, boxShadow: `0px 6px 20px ${colors.sheetShadow}` },
+  sizeOption: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14 },
+  sizeSelected: { backgroundColor: colors.primary + '12' },
+  sizeText: { color: colors.ink, fontWeight: '600', fontSize: 12 },
+  pagination: { marginHorizontal: spacing.page, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 16, gap: 10 },
+  pageButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.ink + '0C' },
+  pageNumber: { flexShrink: 1, fontWeight: '600', color: colors.ink, fontSize: 13, textAlign: 'center' },
+  activityControls: { minHeight: 54, flexWrap: 'wrap', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   compactAction: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4 },
-  filterOptions: { gap: 7 },
-  filterOption: { minHeight: 48, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderRadius: surfaceRadius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  filterOptions: { gap: 5 },
+  filterOption: { minHeight: 52, paddingHorizontal: 11, paddingVertical: 7, gap: 11, flexDirection: 'row',
+    alignItems: 'center', borderRadius: 13, borderWidth: 1, borderColor: 'transparent' },
+  filterSelected: { backgroundColor: colors.primary + '0F', borderColor: colors.primary + '75' },
+  filterIcon: { height: 34, width: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.ink + '0E' },
+  filterIconSelected: { backgroundColor: colors.primary },
+  filterLabel: { color: colors.ink, fontSize: 14, fontWeight: '600', flex: 1 },
+  filterCount: { color: colors.ink, opacity: 0.7, fontSize: 13, fontWeight: '500', fontVariant: ['tabular-nums'] },
+  filterRadio: { width: 19, height: 19, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1.5, borderColor: colors.ink + '40' },
+  filterRadioSelected: { borderColor: colors.primary, backgroundColor: colors.primary },
   negative: { color: colors.error },
-  empty: { paddingVertical: 16, color: colors.muted, fontSize: 14 },
+  resetFilters: { minHeight: 44, justifyContent: 'center' },
+  empty: { paddingVertical: 16, color: colors.muted, ...typography.supporting },
   accountIcon: { width: 34, height: 34, borderRadius: surfaceRadius, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bankTile },
   bankIconImage: { width: 30, height: 30 },
   walletIconTile: { backgroundColor: colors.walletTile },
@@ -1166,11 +1343,13 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
   storedIconBody: { width: 16, height: 12, borderWidth: 1.5, borderColor: colors.storedInk, borderRadius: 2, alignItems: 'center' },
   storedIconLid: { width: 19, height: 3, marginTop: -2, borderRadius: 1, backgroundColor: colors.storedInk },
   storedIconLabel: { width: 5, height: 1.5, marginTop: 3, backgroundColor: colors.storedInk },
-  activityRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
+  stackedRow: { flexWrap: 'wrap' },
+  stackedValue: { width: '100%', maxWidth: '100%', paddingLeft: 46, alignItems: 'flex-start' },
+  activityRow: { marginHorizontal: spacing.page, paddingHorizontal: spacing.group, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
   divider: { borderTopWidth: 1, borderTopColor: colors.cardDivider },
   activityMark: { width: 36, height: 36, borderRadius: surfaceRadius, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.control },
   activityDetails: { flex: 1, gap: 2 },
-  activityName: { color: colors.ink, fontSize: 14, fontWeight: '700' },
+  activityName: { color: colors.ink, ...typography.label },
   activityAmount: { ...typography.rowAmount, color: colors.ink, maxWidth: '45%', textAlign: 'right' },
   entryValue: { maxWidth: '45%', alignItems: 'flex-end' },
   entryAmount: { maxWidth: '100%' },
@@ -1180,20 +1359,16 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
   detailLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 14, borderTopColor: colors.cardDivider, borderTopWidth: 1, paddingTop: 10 },
   detailValue: { flexShrink: 1, textAlign: 'right', color: colors.ink, fontSize: 14, fontWeight: '600' },
   secondaryButton: { minHeight: 44, justifyContent: 'center', alignItems: 'center', marginTop: 8 },
-  report: { borderRadius: surfaceRadius, padding: 14, gap: 8, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.cardDivider },
-  reportPeriod: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  reportPeriodLabel: { ...typography.cardTitle, flexShrink: 1, color: colors.ink, textAlign: 'center' },
-  reportArrow: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' },
-  closeButton: { minHeight: 44, paddingLeft: 10, justifyContent: 'center' },
-  closeText: { color: colors.accent, fontSize: 14, fontWeight: '700' },
+  closeText: { color: colors.accent, fontSize: 14, fontWeight: '600' },
   kindGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 7, marginBottom: 4 },
-  kindButton: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44, paddingHorizontal: 9, borderRadius: surfaceRadius, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  kindButton: { maxWidth: '100%', flexGrow: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44, paddingHorizontal: 9, borderRadius: surfaceRadius, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   kindSelected: { backgroundColor: colors.hero, borderColor: colors.hero },
-  kindText: { color: colors.ink, fontWeight: '700' },
+  kindText: { color: colors.ink, ...typography.field },
   kindTextSelected: { color: colors.heroText },
-  fieldLabel: { color: colors.ink, fontSize: 14, fontWeight: '700', marginTop: 12, marginBottom: 4 },
+  fieldLabel: { color: colors.ink, ...typography.field, marginTop: 12, marginBottom: 4 },
   input: { minHeight: 50, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: surfaceRadius, color: colors.ink, fontSize: 16, paddingHorizontal: 14 },
   error: { color: colors.error, marginTop: 8 },
   adjustmentSummary: { marginTop: 12, gap: 4 },
+  entrySave: { flexDirection: 'row', gap: 7, borderRadius: 14, marginTop: 20 },
   saveButton: { marginTop: 16 },
 }));

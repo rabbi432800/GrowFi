@@ -1,19 +1,24 @@
 import { Feather } from '@react-native-vector-icons/feather';
-import { Link } from 'expo-router';
 import { useContext, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { parseAmount } from '../dashboard/ledger';
-import type { Ledger } from '../dashboard/ledger';
+import { BankEditor } from '../dashboard/BankEditor';
+import { AccountIcon, FinanceScreen } from '../dashboard/FinanceScreen';
+import { useAccounts } from '../dashboard/useAccounts';
+import { defaultBankType, isBank, parseAmount } from '../dashboard/ledger';
+import type { BankId, Ledger } from '../dashboard/ledger';
 import { useLedger } from '../dashboard/LedgerProvider';
 import { useLanguage } from '../i18n/LanguageProvider';
+import { BackButton } from '../navigation/PageHeader';
 import { BottomNavigationInset } from '../navigation/BottomNavigationInset';
 import { Action, Field, Panel, useSignatureStyles, useSignatureTime, ValueRow } from '../signature/SignatureDetails';
 import { readPlan } from '../signature/plan';
 import { useAppTheme } from '../theme/AppThemeProvider';
-import { WealthOrbitLoader } from '../ui/WealthOrbitLoader';
-import { budgetNameKey, plannedMonthlyBudget, readBudget, summarizeBudget } from './budget';
+import { BottomSheet } from '../ui/BottomSheet';
+import { LedgerState } from '../dashboard/LedgerState';
+import { budgetNameKey, plannedMonthlyBudget, summarizeBudget } from './budget';
+import { expenseBudget } from './expenseCategories';
 import type { BudgetPlan } from './budget';
 
 const limitLabels = {
@@ -28,54 +33,112 @@ function inputAmount(amount: number) {
   return amount > 0 ? String(amount / 100) : '';
 }
 
+const categoryIcons = new Map<string, React.ComponentProps<typeof Feather>['name']>([
+  ['default-food', 'coffee'], ['default-groceries', 'shopping-cart'], ['default-transport', 'truck'],
+  ['default-rent', 'home'], ['default-utilities', 'zap'], ['default-phone', 'wifi'],
+  ['default-health', 'heart'], ['default-education', 'book-open'], ['default-shopping', 'shopping-bag'],
+  ['default-entertainment', 'film'],
+]);
+
 let nextCategoryId = 0;
 
-export function BudgetScreen() {
+type ScreenMode = 'budget' | 'categories' | 'setup';
+
+export function BudgetScreen({ mode = 'budget' }: { mode?: ScreenMode }) {
   const styles = useSignatureStyles();
   const bottom = useContext(BottomNavigationInset);
-  const { colors } = useAppTheme();
   const { t } = useLanguage();
   const { ledger, loadError, retry } = useLedger();
 
   return (
     <SafeAreaView style={styles.screen} edges={['left', 'right']}>
       <View style={styles.toolbar}>
-        <Link href="/" dismissTo asChild>
-          <Pressable accessibilityLabel={t('Dashboard')} style={styles.iconButton}>
-            <Feather name="arrow-left" size={22} color={colors.ink} accessible={false} />
-          </Pressable>
-        </Link>
-        <Text accessibilityRole="header" style={styles.screenTitle}>{t('Budget')}</Text>
+        <BackButton fallback={mode === 'setup' ? '/profile' : '/'} />
+        <Text accessibilityRole="header" style={styles.screenTitle}>{t(mode === 'setup' ? 'Setup' : mode === 'categories' ? 'Expense Category' : 'Budget')}</Text>
       </View>
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 24 + bottom }]}
         keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-        {ledger ? <BudgetForm ledger={ledger} /> : loadError ? (
-          <Panel>
-            <Text accessibilityRole="alert" style={styles.warning}>{t('Could not load your records.')}</Text>
-            <Action label={t('Try again')} onPress={retry} />
-          </Panel>
-        ) : <WealthOrbitLoader text={t('Loading GrowFi…')} />}
+        {ledger ? <BudgetForm ledger={ledger} mode={mode} /> : <LedgerState failed={loadError} retry={retry} />}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function BudgetForm({ ledger }: { ledger: Ledger }) {
+function AccountSetup({ ledger }: { ledger: Ledger }) {
+  const { accounts, accountIds } = useAccounts();
+  const { t, translateLabel } = useLanguage();
   const styles = useSignatureStyles();
   const { colors } = useAppTheme();
-  const { t, formatAmount, locale } = useLanguage();
+  const [editor, setEditor] = useState<BankId | 'new' | null>(null);
+  const [cash, setCash] = useState<'wallet' | 'stored' | null>(null);
+  const banks = accountIds.filter(isBank);
+  return (
+    <>
+      <View style={formStyles.categoryHeader}>
+        <Text accessibilityRole="header" style={[styles.title, formStyles.categoryTitle]}>{t('Banks')} · {banks.length}</Text>
+        <Pressable accessibilityRole="button" onPress={() => setEditor('new')} style={formStyles.add}>
+          <Feather name="plus" size={18} color={colors.primary} accessible={false} />
+          <Text style={[formStyles.addText, { color: colors.primary }]}>{t('Add bank')}</Text>
+        </Pressable>
+      </View>
+      <View style={[styles.panel, formStyles.list]}>
+        {banks.map((id, index) => {
+          const bank = accounts[id];
+          const name = translateLabel(bank.name);
+          return (
+            <Pressable key={id} accessibilityRole="button" accessibilityLabel={t('Edit bank {name}', { name })}
+              onPress={() => setEditor(id)} style={({ pressed }) => [formStyles.row, index > 0 && {
+                borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.cardDivider,
+              }, pressed && styles.pressed]}>
+              <AccountIcon account={id} logo={bank.logo} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.body, formStyles.addText]}>{name}</Text>
+                <Text style={styles.muted}>{t(bank.type ?? defaultBankType(id))}</Text>
+              </View>
+              <Feather name="edit-2" size={15} color={colors.primary} accessible={false} />
+            </Pressable>
+          );
+        })}
+      </View>
+      <Text accessibilityRole="header" style={styles.title}>{t('Cash accounts')}</Text>
+      <View style={[styles.panel, formStyles.list]}>
+        {(['wallet', 'stored'] as const).map((id, index) => (
+          <Pressable key={id} accessibilityRole="button" accessibilityHint={t('Set account balance')}
+            onPress={() => setCash(id)} style={({ pressed }) => [formStyles.row, index > 0 && {
+              borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.cardDivider,
+            }, pressed && styles.pressed]}>
+            <AccountIcon account={id} />
+            <Text style={[styles.body, formStyles.name]}>{translateLabel(accounts[id].name)}</Text>
+            <Feather name="edit-2" size={15} color={colors.primary} accessible={false} />
+          </Pressable>
+        ))}
+      </View>
+      {cash && <FinanceScreen page="set-balance" initialCashAccount={cash} onCloseAction={() => setCash(null)} />}
+      {editor && <BankEditor ledger={ledger} id={editor === 'new' ? undefined : editor} onClose={() => setEditor(null)} />}
+    </>
+  );
+}
+
+function BudgetForm({ ledger, mode }: { ledger: Ledger; mode: ScreenMode }) {
+  const setup = mode === 'setup';
+  const styles = useSignatureStyles();
+  const { colors } = useAppTheme();
+  const { t, formatAmount, locale, language } = useLanguage();
   const { saveLedger } = useLedger();
   const { now } = useSignatureTime();
-  const plan = useMemo(() => readBudget(ledger.budget), [ledger.budget]);
-  const legacyMonthlyLimit = ledger.budget === undefined ? readPlan(ledger.signature).monthlyBudget : 0;
+  const plan = useMemo(() => expenseBudget(ledger.budget, language), [ledger.budget, language]);
+  const legacyMonthlyLimit = ledger.budget === undefined || plan.useLegacyLimit ? readPlan(ledger.signature).monthlyBudget : 0;
   const summary = useMemo(
     () => summarizeBudget(ledger.entries, plan, now, legacyMonthlyLimit),
     [ledger.entries, plan, now, legacyMonthlyLimit],
   );
   const percentFormatter = useMemo(() => new Intl.NumberFormat(locale, { style: 'percent' }), [locale]);
-  const [categories, setCategories] = useState<CategoryDraft[]>(() => plan.categories.map((item) => ({
-    ...item, limit: inputAmount(item.limit),
-  })));
+  const [limitsById, setLimitsById] = useState<Record<string, string>>({});
+  const categories = plan.categories.map((item) => ({
+    ...item, limit: limitsById[item.id] ?? inputAmount(item.limit),
+  }));
+  const [draft, setDraft] = useState<CategoryDraft | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [pocket, setPocket] = useState(() => ({
     Today: inputAmount(plan.pocket.Today),
     'This week': inputAmount(plan.pocket['This week']),
@@ -85,21 +148,17 @@ function BudgetForm({ ledger }: { ledger: Ledger }) {
   const [saving, setSaving] = useState(false);
   const writing = useRef(false);
 
-  function updateCategory(id: string, changes: Partial<Pick<CategoryDraft, 'name' | 'limit'>>) {
-    setStatus(null);
-    setCategories((current) => current.map((item) => item.id === id ? { ...item, ...changes } : item));
-  }
-
   function availability(balance: { remaining: number; percent: number | null }) {
     return balance.percent === null ? t('Budget not set') : t('{amount} · {percent} left', {
       amount: formatAmount(balance.remaining), percent: percentFormatter.format(balance.percent / 100),
     });
   }
 
-  async function save() {
+  async function save(items = categories) {
     if (writing.current) return;
     const names = new Set<string>();
-    const limits = {
+    const reserved = new Set(['Pocket Money', 'Uncategorized', t('Pocket Money'), t('Uncategorized')].map(budgetNameKey));
+    const limits = setup ? plan.pocket : {
       Today: parseAmount(pocket.Today.trim() || '0'),
       'This week': parseAmount(pocket['This week'].trim() || '0'),
       'This month': parseAmount(pocket['This month'].trim() || '0'),
@@ -108,14 +167,16 @@ function BudgetForm({ ledger }: { ledger: Ledger }) {
       setStatus('invalid');
       return;
     }
-    const next: BudgetPlan = { categories: [], pocket: {
+    const next: BudgetPlan = { defaultsApplied: true, categories: [], pocket: {
       Today: limits.Today, 'This week': limits['This week'], 'This month': limits['This month'],
     } };
-    for (const category of categories) {
+    for (const category of items) {
       const name = category.name.trim().replace(/\s+/g, ' ');
       const key = budgetNameKey(name);
-      const limit = parseAmount(category.limit);
-      if (!name || !limit || names.has(key)) {
+      const limit = parseAmount(category.limit.trim() || '0');
+      if (!name || limit === null || names.has(key) || (reserved.has(key) && !plan.categories.some(
+        (item) => item.id === category.id && budgetNameKey(item.name) === key
+      ))) {
         setStatus('invalid');
         return;
       }
@@ -127,11 +188,15 @@ function BudgetForm({ ledger }: { ledger: Ledger }) {
       return;
     }
 
+    if (setup && (ledger.budget === undefined || plan.useLegacyLimit) && !plannedMonthlyBudget(next)) {
+      next.useLegacyLimit = true;
+    }
     writing.current = true;
     setSaving(true);
     setStatus(null);
     try {
       await saveLedger({ ...ledger, budget: next }, ledger);
+      setDraft(null);
       setStatus('saved');
     } catch {
       setStatus('failed');
@@ -139,6 +204,96 @@ function BudgetForm({ ledger }: { ledger: Ledger }) {
       writing.current = false;
       setSaving(false);
     }
+  }
+
+  if (mode !== 'budget') {
+    const items = categories;
+    const editing = draft && items.find(({ id }) => id === draft.id);
+    function open(item: CategoryDraft) {
+      setStatus(null);
+      setRemoving(false);
+      setDraft(item);
+    }
+
+    return (
+      <>
+        {setup && <AccountSetup ledger={ledger} />}
+        <View style={formStyles.categoryHeader}>
+          <Text accessibilityRole="header" style={[styles.title, formStyles.categoryTitle]}>
+            {t(setup ? 'Expense Category' : 'Expense types')} · {items.length}
+          </Text>
+          {setup && <Pressable accessibilityRole="button" onPress={() => open({
+            id: `category-${Date.now()}-${nextCategoryId++}`, name: '', limit: '',
+          })} style={formStyles.add}>
+            <Feather name="plus" size={18} color={colors.primary} accessible={false} />
+            <Text style={[formStyles.addText, { color: colors.primary }]}>{t('Add category')}</Text>
+          </Pressable>}
+        </View>
+        <View style={[styles.panel, formStyles.list]}>
+          {items.length === 0 && <Text style={styles.muted}>{t(setup ? 'Save a category to select it when adding an expense.' : 'No categories yet.')}</Text>}
+          {items.length > 0 && (
+            <View style={[formStyles.columns, setup && { paddingRight: 25 }]}>
+              <Text style={[styles.muted, formStyles.categoryTitle]}>{t('Category name')}</Text>
+              <Text style={[styles.muted, formStyles.limit]}>{t('Monthly limit (৳)')}</Text>
+            </View>
+          )}
+          {items.map((item, index) => {
+            const limit = plan.categories[index].limit;
+            const row = [formStyles.row, index > 0 && {
+              borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.cardDivider,
+            }];
+            const content = (
+              <>
+                <Feather name={categoryIcons.get(item.id) ?? 'tag'} size={19} color={colors.primary} accessible={false} />
+                <Text style={[styles.body, formStyles.name]}>{item.name}</Text>
+                <Text style={[limit ? styles.body : styles.muted, formStyles.limit]}>
+                  {limit ? formatAmount(limit) : t('No limit')}
+                </Text>
+              </>
+            );
+            return setup ? (
+              <Pressable key={item.id} accessibilityRole="button" accessibilityHint={t('Edit category')}
+                onPress={() => open(item)} style={({ pressed }) => [...row, pressed && styles.pressed]}>
+                {content}
+                <Feather name="edit-2" size={15} color={colors.primary} accessible={false} />
+              </Pressable>
+            ) : <View key={item.id} style={row}>{content}</View>;
+          })}
+        </View>
+        {setup && <BottomSheet breadcrumb={['Settings', 'Setup', 'Category']} visible={!!draft} busy={saving} onClose={() => setDraft(null)}
+          title={t(removing ? 'Remove category' : editing ? 'Edit category' : 'New category')}>
+          {draft && (removing ? (
+            <>
+              <Text style={styles.body}>{t('Remove {name}? Past expenses will be kept.', { name: editing?.name ?? draft.name })}</Text>
+              <Action label={t('Remove category')} disabled={saving}
+                onPress={() => void save(items.filter((item) => item.id !== draft.id))} />
+              <Action label={t('Cancel')} disabled={saving} secondary onPress={() => setRemoving(false)} />
+            </>
+          ) : (
+            <>
+              <Field label={t('Category name')} value={draft.name} editable={!saving}
+                onChange={(name) => { setStatus(null); setDraft({ ...draft, name }); }} />
+              <Field label={t('Monthly limit (৳, optional)')} numeric value={draft.limit} editable={!saving}
+                onChange={(limit) => { setStatus(null); setDraft({ ...draft, limit }); }} />
+              <Action label={t(saving ? 'Saving…' : 'Save')} disabled={saving}
+                onPress={() => void save(editing ? items.map((item) => item.id === draft.id ? draft : item) : [...items, draft])} />
+              {editing && (
+                <Pressable accessibilityRole="button" disabled={saving} style={formStyles.remove}
+                  onPress={() => { setStatus(null); setRemoving(true); }}>
+                  <Text style={{ color: colors.error }}>{t('Remove category')}</Text>
+                </Pressable>
+              )}
+            </>
+          ))}
+          {(status === 'invalid' || status === 'failed') && (
+            <Text accessibilityRole="alert" style={styles.warning}>
+              {t(status === 'failed' ? 'Could not save changes. Please try again.'
+                : 'Use unique category names and valid amounts. Leave limits blank if unused.')}
+            </Text>
+          )}
+        </BottomSheet>}
+      </>
+    );
   }
 
   return (
@@ -153,28 +308,16 @@ function BudgetForm({ ledger }: { ledger: Ledger }) {
           const saved = summary.categories.find((category) => category.id === id);
           return (
             <View key={id} style={styles.inset}>
-              <View style={formStyles.categoryHeader}>
-                <Text style={[styles.title, formStyles.categoryTitle]}>{name.trim() || t('New category')}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel={t('Remove category')}
-                  disabled={saving} style={styles.iconButton} onPress={() => {
-                    setStatus(null);
-                    setCategories((current) => current.filter((category) => category.id !== id));
-                  }}>
-                  <Feather name="trash-2" size={18} color={colors.error} accessible={false} />
-                </Pressable>
-              </View>
-              <Field label={t('Category name')} value={name} editable={!saving} onChange={(value) => updateCategory(id, { name: value })} />
-              <Field label={t('Monthly limit (৳)')} numeric value={limit} editable={!saving}
-                onChange={(value) => updateCategory(id, { limit: value })} />
-              {saved && <ValueRow label={t('Available budget')} value={availability(saved)} />}
+              <Text style={styles.title}>{name}</Text>
+              <Field label={t('Monthly limit (৳, optional)')} numeric value={limit} editable={!saving}
+                onChange={(value) => {
+                  setStatus(null);
+                  setLimitsById((current) => ({ ...current, [id]: value }));
+                }} />
+              {saved && saved.limit > 0 && <ValueRow label={t('Available budget')} value={availability(saved)} />}
             </View>
           );
         })}
-        <Action label={t('Add category')} secondary disabled={saving} onPress={() => {
-          const id = `category-${Date.now()}-${nextCategoryId++}`;
-          setStatus(null);
-          setCategories((current) => [...current, { id, name: '', limit: '' }]);
-        }} />
       </Panel>
       <Panel title={t('Pocket Money')}>
         {summary.pocket.map((balance) => (
@@ -190,8 +333,9 @@ function BudgetForm({ ledger }: { ledger: Ledger }) {
       </Panel>
       {status && (
         <Text accessibilityRole="alert" style={status === 'saved' ? styles.body : styles.warning}>
-          {t(status === 'saved' ? 'Budget saved.' : status === 'failed' ? 'Could not save the budget. Please try again.'
-            : 'Use unique category names and valid amounts. Category limits must be greater than zero.')}
+          {status === 'saved' ? t('Budget saved.')
+            : status === 'failed' ? t('Could not save changes. Please try again.')
+            : t('Use unique category names and valid amounts. Leave limits blank if unused.')}
         </Text>
       )}
       <Action label={t(saving ? 'Saving…' : 'Save budget')} disabled={saving} onPress={() => void save()} />
@@ -200,6 +344,14 @@ function BudgetForm({ ledger }: { ledger: Ledger }) {
 }
 
 const formStyles = StyleSheet.create({
+  columns: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10 },
+  list: { gap: 0, paddingVertical: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingVertical: 12 },
+  name: { flex: 1, fontWeight: '600', fontSize: 15 },
+  limit: { maxWidth: '42%', textAlign: 'right', fontVariant: ['tabular-nums'] },
+  add: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, maxWidth: '55%' },
+  addText: { fontWeight: '600', flexShrink: 1 },
+  remove: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   categoryHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   categoryTitle: { flexShrink: 1 },
 });

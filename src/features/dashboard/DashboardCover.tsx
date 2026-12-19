@@ -1,3 +1,4 @@
+import { spacing } from '../theme/spacing';
 import { Feather } from '@react-native-vector-icons/feather';
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
@@ -102,7 +103,7 @@ export function DashboardCover({ date, balance, balanceVisible, onToggleBalance,
 const useStyles = createThemedStyles((colors) => StyleSheet.create({
   cover: {
     height: dashboardCoverHeight,
-    paddingHorizontal: 20, paddingVertical: 19,
+    paddingHorizontal: spacing.page, paddingVertical: 19,
   },
   backdrop: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden' },
   window: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
@@ -120,6 +121,6 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
   identity: { flex: 1, minWidth: 0, gap: identityGap },
   name: { height: nameHeight, color: colors.heroText, fontSize: 17, lineHeight: 21, fontWeight: '600', includeFontPadding: false },
   balanceSpace: { height: balanceHeight },
-  date: { maxWidth: '25%', alignSelf: 'flex-start', color: colors.heroText, fontSize: 12, fontWeight: '600', marginTop: 3 },
-  tagline: { position: 'absolute', left: 20, right: 20, bottom: 19, color: colors.heroText, fontSize: 14, lineHeight: 19 },
+  date: { maxWidth: '25%', alignSelf: 'flex-start', color: colors.heroText, fontSize: 12, fontWeight: '400', marginTop: 3 },
+  tagline: { position: 'absolute', left: spacing.page, right: spacing.page, bottom: 19, color: colors.heroText, fontSize: 14, lineHeight: 19 },
 }));

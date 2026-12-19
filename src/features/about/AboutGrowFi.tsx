@@ -1,38 +1,56 @@
+import { Feather } from '@react-native-vector-icons/feather';
+import Constants from 'expo-constants';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { useLanguage } from '../i18n/LanguageProvider';
-import { createThemedStyles } from '../theme/AppThemeProvider';
+import { createThemedStyles, useAppTheme } from '../theme/AppThemeProvider';
 import { typography } from '../theme/typography';
 
 const growFiIcon = require('../../../assets/growfi-icon-pink.png');
+const version = Constants.expoConfig?.version;
+const highlights = [
+  { icon: 'pie-chart', title: 'Daily spending', detail: 'Record income and expenses, then see how much of your monthly budget is left.' },
+  { icon: 'target', title: 'Dream Goals', detail: 'Link a fixed deposit or a DPS to a goal and track your progress as a percentage.' },
+  { icon: 'database', title: 'Data backup', detail: 'Your records stay on this device. Before changing phones, export a backup from your profile and keep it somewhere private.' },
+] as const;
 
 export function AboutGrowFi() {
   const { t } = useLanguage();
+  const { colors } = useAppTheme();
   const styles = useStyles();
 
   return (
     <View style={styles.card}>
-      <Image source={growFiIcon} resizeMode="contain" style={styles.icon} accessible={false} />
-      <Text accessibilityRole="header" style={styles.title}>{t('About GrowFi')}</Text>
-      <Text style={styles.status}>{t('Coming Soon')}</Text>
-      <Text style={styles.description}>
-        {t('Something exciting is on the way. Discover more about GrowFi, its features, and our journey in an upcoming update.')}
-      </Text>
+      <View style={styles.identity}>
+        <Image source={growFiIcon} resizeMode="contain" style={styles.icon} accessible={false} />
+        <View style={styles.copy}>
+          <Text accessibilityRole="header" style={styles.title}>{t('About GrowFi')}</Text>
+          {version && <Text selectable style={styles.version}>{t('Version {version}', { version })}</Text>}
+        </View>
+      </View>
+      <Text style={styles.intro}>{t('GrowFi brings your accounts, spending and savings together so you can plan for your next goal.')}</Text>
+      {highlights.map(({ icon, title, detail }) => (
+        <View key={title} style={styles.row}>
+          <Feather name={icon} size={19} color={colors.primary} accessible={false} />
+          <View style={styles.copy}>
+            <Text accessibilityRole="header" style={styles.label}>{t(title)}</Text>
+            <Text style={styles.body}>{t(detail)}</Text>
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
 
-const useStyles = createThemedStyles((colors) => StyleSheet.create({
-  card: {
-    backgroundColor: colors.surface, borderRadius: 22, borderWidth: 1, borderColor: colors.cardDivider,
-    boxShadow: `0px 4px 16px ${colors.navigationShadow}`,
-    paddingHorizontal: 22, paddingVertical: 26, alignItems: 'center', gap: 12,
-  },
-  icon: { width: 60, height: 60, borderRadius: 15, backgroundColor: colors.primary },
-  title: { ...typography.sectionTitle, color: colors.ink, textAlign: 'center' },
-  status: {
-    alignSelf: 'center', maxWidth: '100%', borderRadius: 16, paddingVertical: 5, paddingHorizontal: 13,
-    backgroundColor: colors.primary, color: colors.onPrimary, fontSize: 13, fontWeight: '700', textAlign: 'center',
-  },
-  description: { maxWidth: 360, fontSize: 15, lineHeight: 22, color: colors.muted, textAlign: 'center' },
+const useStyles = createThemedStyles(c => StyleSheet.create({
+  card: { backgroundColor: c.surface, borderRadius: 20, padding: 18, gap: 15 },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  icon: { width: 54, height: 54, borderRadius: 14 },
+  copy: { flex: 1, gap: 4 },
+  title: { ...typography.toolbarTitle, color: c.ink },
+  version: { ...typography.caption, color: c.muted },
+  intro: { ...typography.reading, color: c.ink },
+  row: { flexDirection: 'row', gap: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.cardDivider, paddingTop: 15 },
+  label: { ...typography.cardTitle, color: c.ink },
+  body: { ...typography.supporting, color: c.muted },
 }));

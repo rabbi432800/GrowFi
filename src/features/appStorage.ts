@@ -1,7 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const storageKeys = {
+  guide: 'growfi:guide:v1',
   ledger: 'growfi:ledger:v1',
+  recovery: 'growfi:ledger:recovery:v1',
+  damaged: 'growfi:ledger:damaged:v1',
   showAccountBalances: 'growfi:show-account-balances',
   language: 'growfi:language',
   theme: 'growfi:theme',
@@ -24,5 +27,5 @@ export function writeAppStorage<T>(write: () => Promise<T>): Promise<T> {
 export function removeStoredData(scope: ResetScope) {
   return scope === 'all'
     ? AsyncStorage.multiRemove(Object.values(storageKeys))
-    : AsyncStorage.removeItem(storageKeys.ledger);
+    : AsyncStorage.multiRemove([storageKeys.ledger, storageKeys.recovery, storageKeys.damaged]);
 }

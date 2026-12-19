@@ -2,7 +2,7 @@ import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 
 import brand from '../theme/brandColors.json';
 
-export type GrowFiIconName = 'protected' | 'transfer' | 'loans' | 'shield' | 'pulse' | 'bloom'
+export type GrowFiIconName = 'savings' | 'protected' | 'transfer' | 'loans' | 'shield' | 'pulse' | 'bloom'
   | 'home' | 'accounts' | 'entry' | 'activity' | 'reports';
 
 type IconShapeProps = { name: GrowFiIconName; color: string; detailColor: string };
@@ -25,6 +25,13 @@ function IconShape({ name, color, detailColor }: IconShapeProps) {
   const detailLine = { ...line, stroke: detailColor, strokeWidth: 2.2 };
 
   switch (name) {
+    case 'savings':
+      return <>
+        <Circle cx={12} cy={4} r={2.65} fill="#F8C14F" stroke="#B97819" strokeWidth={1.2} />
+        <Path d="M7 7.5h10l-1 2c3.1 1.1 5 3.4 5 6.1 0 3-2.3 5.2-5 5.9v.7H8v-.7c-2.7-.7-5-2.9-5-5.9 0-2.7 1.9-5 5-6.1Z"
+          {...line} strokeWidth={1.5} fill={color} fillOpacity={0.18} />
+        <Path d="M9 10h6M3.5 14.5Q12 17 20.5 14.5M4 17.5Q12 20 20 17.5" {...line} strokeWidth={1.4} />
+      </>;
     case 'protected':
       return <G>
         <Path d="M6.7 11V7a5.3 5.3 0 0 1 10.6 0v4" {...line} strokeWidth={2.5} />

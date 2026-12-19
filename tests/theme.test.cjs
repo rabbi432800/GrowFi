@@ -7,7 +7,7 @@ const permitted = ['#000000', '#FFFFFF', '#E2136E'];
 
 function checkPalette(tokens) {
   for (const [name, value] of Object.entries(tokens)) {
-    if (name === 'icons') {
+    if (name === 'icons' || name === 'chart' || name === 'placeholder') {
       continue;
     } else if (name === 'cardDivider') {
       assert.ok(['#EDEAE7', '#292725'].includes(value), 'Card edges use a subtle theme-specific neutral');
@@ -50,6 +50,13 @@ for (const [mode, colors] of Object.entries(palettes)) {
     }
     for (const [name, color] of Object.entries(dashboard)) {
       readable(color, colors.surface, `${name} dashboard icon on card`, 3);
+    }
+    readable(colors.placeholder, colors.control, 'Input placeholder');
+    readable(colors.placeholder, colors.cardDivider, 'Placeholder on tinted surface');
+    assert.equal(new Set(Object.values(colors.chart)).size, 5);
+    for (const [series, fill] of Object.entries(colors.chart)) {
+      readable(fill, colors.surface, series + ' chart mark', 3);
+      readable(series === 'expense' ? colors.onPrimary : colors.surface, fill, series + ' badge text');
     }
     readable(colors.ink, colors.selected, 'Selected labels');
     readable(colors.primary, colors.surface, 'Selected navigation icon');

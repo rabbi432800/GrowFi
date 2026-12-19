@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { FinanceScreen } from '../dashboard/FinanceScreen';
-import { accountIds, accounts, normalizeDigits, parseAmount, recordEntry } from '../dashboard/ledger';
+import { useAccounts } from '../dashboard/useAccounts';
+import { normalizeDigits, parseAmount, recordEntry } from '../dashboard/ledger';
 import type { Account, Ledger } from '../dashboard/ledger';
 import { useAppTheme } from '../theme/AppThemeProvider';
 import { BottomSheet } from '../ui/BottomSheet';
@@ -37,6 +38,7 @@ export function BloomDetailsScreen() {
 }
 
 function BloomContent({ ledger, gardenVisible }: { ledger: Ledger; gardenVisible: boolean }) {
+  const { accounts, accountIds } = useAccounts();
   const { colors } = useAppTheme();
   const styles = useSignatureStyles();
   const { say, t, translateLabel, formatAmount, number } = useSignatureText();

@@ -1,3 +1,4 @@
+import { pageFrame } from '../theme/spacing';
 import { Link, usePathname } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
@@ -65,7 +66,7 @@ export function BottomNavigation({ entryOpen, onLayout, onAddEntry }: {
           const { href, label, icon } = item;
           const selected = pathname === href;
           return (
-            <Link key={href} href={href} replace asChild>
+            <Link key={href} href={href} push={href !== '/' && !selected} dismissTo={href === '/'} asChild>
               <Pressable accessibilityLabel={t(label)} accessibilityState={{ selected }} style={styles.item}>
                 <View style={styles.icon}>
                   <GrowFiIcon name={icon} size={23} color={selected ? colors.primary : colors.ink} />
@@ -99,11 +100,11 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
     overflow: 'hidden',
     boxShadow: `0px -6px 14px ${colors.navigationShadow}`,
   },
-  items: { width: '100%', maxWidth: 560, alignSelf: 'center', flexDirection: 'row', alignItems: 'flex-end', paddingTop: 4, paddingBottom: 6, paddingHorizontal: 8 },
+  items: { ...pageFrame, flexDirection: 'row', alignItems: 'flex-end', paddingTop: 4, paddingBottom: 6, paddingHorizontal: 8 },
   item: { flex: 1, minWidth: 0, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 2 },
   icon: { minWidth: 45, height: 27, alignItems: 'center', justifyContent: 'center', borderRadius: surfaceRadius },
-  label: { color: colors.muted, fontSize: 11, fontWeight: '600', textAlign: 'center' },
-  selectedLabel: { fontWeight: '800' },
+  label: { color: colors.muted, fontSize: 11, fontWeight: '400', textAlign: 'center' },
+  selectedLabel: { fontWeight: '600' },
   entryItem: { gap: 3, paddingBottom: 3 },
   entryIcon: { width: 50, height: 50, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.7 },
